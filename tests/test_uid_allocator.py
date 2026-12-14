@@ -167,7 +167,7 @@ class _FakePagedConn:
         self.entries = self._pages[self._call]
         more = self._call + 1 < len(self._pages)
         cookie = b"next-page-cookie" if more else b""
-        self.result = {"controls": {self.PAGING_OID: {"value": {"cookie": cookie}}}}
+        self.result = {"result": 0, "controls": {self.PAGING_OID: {"value": {"cookie": cookie}}}}
         self._call += 1
         return True
 

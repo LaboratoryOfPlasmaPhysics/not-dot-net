@@ -734,39 +734,44 @@ class SyncResult:
             self.errors = []
 
 
+_PAGED_RESULTS_OID = "1.2.840.113556.1.4.319"
+
+
+def paged_search(conn: Connection, search_base: str, search_filter: str, attributes: list[str]) -> list:
+    """Every entry of a paged search; raises LdapModifyError if any page fails.
+
+    ldap3's search() returns False both for "no entries" and for an error, so
+    only the result code tells them apart. A short list must never pass for a
+    full one: the full sync retires every user it didn't see, and the UID seed
+    would leave unseen UIDs free to hand out.
+    """
+    entries: list = []
+    cookie = None
+    while True:
+        try:
+            conn.search(search_base, search_filter, attributes=attributes,
+                        paged_size=500, paged_cookie=cookie)
+        except LDAPException as e:
+            raise LdapModifyError(f"LDAP search failed: {e}") from e
+        if conn.result.get("result") != 0:
+            raise LdapModifyError(
+                f"LDAP search failed: {conn.result.get('description')} {conn.result.get('message', '')}".strip()
+            )
+        entries.extend(conn.entries)
+        cookie = conn.result.get("controls", {}).get(_PAGED_RESULTS_OID, {}).get("value", {}).get("cookie")
+        if not cookie:
+            return entries
+
+
 def _search_all_user_entries(cfg: LdapConfig, bind_username: str, bind_password: str) -> list:
     """Bind and paged-search every AD user entry. Synchronous (ldap3)."""
     conn = _ldap_bind(bind_username, bind_password, cfg, _ldap_connect)
-
-    search_filter = cfg.user_filter or "(&(objectCategory=person)(objectClass=user))"
     try:
-        conn.search(
-            cfg.base_dn,
-            search_filter,
-            attributes=_AD_ATTRIBUTES,
-            paged_size=500,
-        )
-    except LDAPException as e:
+        return paged_search(conn, cfg.base_dn,
+                            cfg.user_filter or "(&(objectCategory=person)(objectClass=user))",
+                            _AD_ATTRIBUTES)
+    finally:
         conn.unbind()
-        raise LdapModifyError(f"LDAP search failed: {e}") from e
-
-    entries = list(conn.entries)
-
-    cookie = conn.result.get("controls", {}).get("1.2.840.113556.1.4.319", {}).get("value", {}).get("cookie")
-    while cookie:
-        conn.search(
-            cfg.base_dn,
-            search_filter,
-            attributes=_AD_ATTRIBUTES,
-            paged_size=500,
-            paged_cookie=cookie,
-        )
-        entries.extend(conn.entries)
-        cookie = conn.result.get("controls", {}).get("1.2.840.113556.1.4.319", {}).get("value", {}).get("cookie")
-
-    conn.unbind()
-    return entries
-
 
 
 _SYNC_BATCH_SIZE = 100
@@ -1156,21 +1161,13 @@ def ldap_list_groups(
     search_base = base_dn or ldap_cfg.base_dn
     conn = _ldap_bind(bind_username, bind_password, ldap_cfg, connect)
     try:
-        ok = conn.search(
-            search_base,
-            "(objectClass=group)",
-            attributes=["cn", "description"],
-            paged_size=500,
-        )
-        if not ok:
-            return []
         return [
             GroupSummary(
                 dn=entry.entry_dn,
                 cn=_attr_value(entry, "cn") or entry.entry_dn,
                 description=_attr_value(entry, "description"),
             )
-            for entry in conn.entries
+            for entry in paged_search(conn, search_base, "(objectClass=group)", ["cn", "description"])
         ]
     finally:
         conn.unbind()

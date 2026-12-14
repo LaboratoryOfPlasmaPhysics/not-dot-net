@@ -4,7 +4,7 @@ from ldap3 import MODIFY_REPLACE, MODIFY_ADD, MODIFY_DELETE
 
 class _Result(dict):
     def __init__(self):
-        super().__init__({"description": "success", "message": ""})
+        super().__init__({"result": 0, "description": "success", "message": ""})
 
 
 class _FakeEntry:

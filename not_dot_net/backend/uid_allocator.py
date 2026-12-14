@@ -114,46 +114,21 @@ class SeedResult:
     skipped: int
 
 
-_PAGED_RESULTS_OID = "1.2.840.113556.1.4.319"
-
 
 
 def _search_ad_uids(ldap_cfg, bind_username: str, bind_password: str):
-    """Bind and paged-search AD for entries with uidNumber. Returns all entries.
+    """Bind and paged-search AD for every entry with a uidNumber.
 
-    `Connection.search(paged_size=N)` only returns the first page; subsequent
-    pages must be fetched by feeding back the paging cookie. Without this loop
-    we silently lose every UID beyond the first 500 — guaranteeing future
-    collisions once the directory crosses that size.
-
-    Wrapped in its own function so tests can monkeypatch it.
+    Raises on a failed page (see paged_search): a partial list would leave
+    taken UIDs free to hand out. Wrapped in its own function so tests can
+    monkeypatch it.
     """
-    from ldap3 import SUBTREE
-    from not_dot_net.backend.auth.ldap import _ldap_bind, get_ldap_connect
+    from not_dot_net.backend.auth.ldap import _ldap_bind, get_ldap_connect, paged_search
 
     conn = _ldap_bind(bind_username, bind_password, ldap_cfg, get_ldap_connect())
     try:
-        all_entries: list = []
-        cookie: bytes | None = None
-        while True:
-            ok = conn.search(
-                search_base=ldap_cfg.base_dn,
-                search_filter="(&(objectClass=user)(uidNumber=*))",
-                search_scope=SUBTREE,
-                attributes=["uidNumber", "sAMAccountName"],
-                paged_size=500,
-                paged_cookie=cookie,
-            )
-            if not ok:
-                break
-            all_entries.extend(conn.entries)
-            try:
-                cookie = conn.result["controls"][_PAGED_RESULTS_OID]["value"]["cookie"]
-            except (KeyError, TypeError):
-                cookie = None
-            if not cookie:
-                break
-        return all_entries
+        return paged_search(conn, ldap_cfg.base_dn, "(&(objectClass=user)(uidNumber=*))",
+                            ["uidNumber", "sAMAccountName"])
     finally:
         conn.unbind()
 
