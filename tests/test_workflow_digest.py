@@ -69,3 +69,12 @@ def test_digest_runs_every_morning():
     add_scheduled_jobs(scheduler)
     job = scheduler.get_job("pending_request_digest")
     assert job is not None and str(job.trigger.fields[job.trigger.FIELD_NAMES.index("day_of_week")]) == "*"
+
+
+async def test_the_french_half_names_workflows_and_steps_in_french(sent):
+    director, _, _ = await _director_with_two_pending()
+    await send_pending_digests(today=MONDAY)
+    _, _, body = next(m for m in sent if m[0] == director.email)
+    english, french = body.split('lang="fr"')
+    assert "VPN Access" in english and "Approval" in english
+    assert "Accès VPN" in french and "Validation" in french and "VPN Access" not in french

@@ -138,7 +138,9 @@ def setup():
                         ui.notify(t("code_already_sent"), color="info")
                     return
                 wf_cfg = await workflows_config.get()
-                await _send_code_mail(req, wf.label, code, wf_cfg.verification_code_expiry_minutes)
+                # The name as written: the mail translates its own French half.
+                await _send_code_mail(req, wf_cfg.workflows[req.type].label, code,
+                                      wf_cfg.verification_code_expiry_minutes)
                 container.clear()
                 with container:
                     _render_code_input(container, req, token, step_config, wf, send_code)

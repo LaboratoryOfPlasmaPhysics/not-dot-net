@@ -27,8 +27,8 @@ async def test_reset_drops_override():
     subject, _ = await render_email("approve", {
         "app_name": "LPP", "app_url": "http://x/", "recipient_name": "A",
         "workflow_label": "VPN", "request_url": "http://x/r/1"})
-    assert subject == DEFAULT_TEMPLATES["approve"].subject.replace(
-        "{{ workflow_label }}", "VPN")
+    assert subject.startswith(DEFAULT_TEMPLATES["approve"].subject.replace(
+        "{{ workflow_label }}", "VPN") + " / ")
 
 
 def test_preview_renders_event_sample_without_error():

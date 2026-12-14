@@ -27,9 +27,9 @@ async def send_pending_digests(today: date | None = None) -> int:
         return 0
     queued = 0
     for user in await _active_users():
-        items = await _pending_items(user)
+        items, items_fr = await _pending_items(user)
         if items:
-            await _send(user, items)
+            await _send(user, items, items_fr)
             queued += 1
     return queued
 
@@ -47,27 +47,33 @@ async def _active_users() -> list[User]:
         return list(rows)
 
 
-async def _pending_items(user) -> list[dict]:
+async def _pending_items(user) -> tuple[list[dict], list[dict]]:
+    """The waiting requests, oldest first: with names as written, then in French."""
     requests = await list_actionable(user)
     if not requests:
-        return []
-    workflows = (await workflows_config.get()).workflows
+        return [], []
+    cfg = await workflows_config.get()
     events = await list_events_batch([r.id for r in requests])
     base_url = (await org_config.get()).base_url.rstrip("/")
-    items = []
-    for req in requests:
-        wf = workflows.get(req.type)
-        step = get_current_step_config(req, wf) if wf else None
-        items.append({
-            "label": f"{wf.label if wf else req.type} — {request_display_name(req)}",
-            "step": step_display(step) if step else req.current_step,
-            "age_days": compute_step_age_days(events.get(req.id, []), req.current_step),
-            "url": f"{base_url}/workflow/request/{req.id}",
-        })
-    return sorted(items, key=lambda i: i["age_days"], reverse=True)
+    ages = {req.id: compute_step_age_days(events.get(req.id, []), req.current_step) for req in requests}
+    oldest_first = sorted(requests, key=lambda r: ages[r.id], reverse=True)
+    return tuple(
+        [_item(req, workflows.get(req.type), ages[req.id], base_url) for req in oldest_first]
+        for workflows in (cfg.workflows, cfg.localized("fr").workflows)
+    )
 
 
-async def _send(user, items: list[dict]) -> None:
+def _item(req, wf, age_days: int, base_url: str) -> dict:
+    step = get_current_step_config(req, wf) if wf else None
+    return {
+        "label": f"{wf.label if wf else req.type} — {request_display_name(req)}",
+        "step": step_display(step) if step else req.current_step,
+        "age_days": age_days,
+        "url": f"{base_url}/workflow/request/{req.id}",
+    }
+
+
+async def _send(user, items: list[dict], items_fr: list[dict]) -> None:
     org = await org_config.get()
     subject, body = await render_email("pending_digest", {
         "app_name": org.app_name,
@@ -76,5 +82,5 @@ async def _send(user, items: list[dict]) -> None:
         "count": len(items),
         "oldest_days": items[0]["age_days"],
         "items": items,
-    })
+    }, fr={"items": items_fr})
     await mail.send_mail(user.email, subject, body)

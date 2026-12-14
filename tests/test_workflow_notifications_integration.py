@@ -96,7 +96,7 @@ async def test_onboarding_submit_sends_target_token_link_email():
     assert len(sent_emails) == 1
     to, subject, body = sent_emails[0]
     assert to == "newcomer-token@test.com"
-    assert subject == "Please complete your information for Onboarding"
+    assert subject.startswith("Please complete your information for Onboarding / ")
     assert f"https://intranet.example.test/workflow/token/{req.link_token}" in body
     assert "https://intranet.example.test//workflow" not in body
 
@@ -145,7 +145,7 @@ async def test_onboarding_request_corrections_sends_fresh_token_link_email():
     assert len(sent_emails) == 1
     to, subject, body = sent_emails[0]
     assert to == "newcomer-corrections@test.com"
-    assert subject == "Corrections needed for your Onboarding submission"
+    assert subject.startswith("Corrections needed for your Onboarding submission / ")
     assert f"https://intranet.example.test/workflow/token/{req.link_token}" in body
     assert "visit the link you received previously" not in body
 

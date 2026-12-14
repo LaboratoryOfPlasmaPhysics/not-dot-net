@@ -37,9 +37,19 @@ def _current(cfg: MailTemplatesConfig, key: str) -> EmailTemplate:
 
 def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
     tmpl = _current(cfg, ev.key)
+    # English first, then French: every mail carries both (UX-4).
     subject = ui.input(t("subject"), value=tmpl.subject).props("stack-label").classes("w-full")
     body = ui.codemirror(value=tmpl.body, language="html").classes("w-full grow") \
         .style("min-height:0")
+    subject_fr = ui.input(t("subject_fr"), value=tmpl.subject_fr).props("stack-label") \
+        .classes("w-full").mark(f"{ev.key}-subject_fr")
+    ui.label(t("body_fr_help")).classes("text-xs text-grey")
+    body_fr = ui.codemirror(value=tmpl.body_fr, language="html").classes("w-full grow") \
+        .style("min-height:0").mark(f"{ev.key}-body_fr")
+
+    def edited() -> EmailTemplate:
+        return EmailTemplate(subject=subject.value, body=body.value,
+                             subject_fr=subject_fr.value, body_fr=body_fr.value)
     variables = COMMON_VARIABLES + [v for v in ev.variables if v not in COMMON_VARIABLES]
     ui.label(t("available_variables") + ": " + ", ".join(f"{{{{ {v} }}}}" for v in variables)) \
         .classes("text-xs text-grey")
@@ -49,14 +59,13 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
         ctx = {"app_name": "LPP Intranet", "app_url": "#", "recipient_name": "Sample",
                **ev.sample}
         try:
-            subj, html = _render(EmailTemplate(subject=subject.value, body=body.value),
-                                 cfg.layout or DEFAULT_LAYOUT, ctx)
+            subj, html = _render(edited(), cfg.layout or DEFAULT_LAYOUT, ctx)
             preview.set_content(f"<div class='text-weight-bold q-mb-sm'>{subj}</div>{html}")
         except Exception as exc:  # surface template errors inline
             preview.set_content(f"<pre class='text-negative'>{exc}</pre>")
 
     async def save():
-        cfg.overrides[ev.key] = EmailTemplate(subject=subject.value, body=body.value)
+        cfg.overrides[ev.key] = edited()
         try:
             await save_mail_templates(cfg, actor=user)
         except PermissionError as exc:
@@ -72,13 +81,13 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
             notify_error(exc)
             return
         d = DEFAULT_TEMPLATES[ev.key]
-        subject.value = d.subject
-        body.value = d.body
+        subject.value, body.value = d.subject, d.body
+        subject_fr.value, body_fr.value = d.subject_fr, d.body_fr
         ui.notify(t("reset_done"), type="info")
 
     with ui.row():
         ui.button(t("preview"), on_click=do_preview).props("flat")
-        ui.button(t("save"), on_click=save)
+        ui.button(t("save"), on_click=save).mark(f"{ev.key}-save")
         ui.button(t("reset_to_default"), on_click=reset).props("flat color=negative")
 
 

@@ -674,3 +674,21 @@ async def test_create_booking_equipment_unaffected_by_office_check():
     start = _valid_start()
     booking = await create_booking(r.id, pc_user.id, start, start + timedelta(days=3), actor=SYSTEM_ACTOR)
     assert booking.resource_id == r.id
+
+
+async def test_status_mails_have_their_sentences_in_french():
+    await _setup_roles()
+    admin = await _create_user(email="it-fr@test.com", role="admin")
+    owner = await _create_user(email="owner-fr@test.com", role="staff")
+    r = await _create_test_resource(name="PC-FR")
+    start = _valid_start()
+    await create_booking(r.id, owner.id, start, start + timedelta(days=3), actor=owner)
+    with patch("not_dot_net.backend.booking_service.send_mail", new_callable=AsyncMock) as send:
+        await set_resource_status(r.id, "ready", actor=admin, today=start)
+    _, french = send.await_args.args[2].split('lang="fr"')
+    assert "prête" in french and "ready for pickup" not in french
+
+    with patch("not_dot_net.backend.booking_service.send_mail", new_callable=AsyncMock) as send:
+        await set_resource_status(r.id, "out_of_service", actor=admin, today=start)
+    _, french = send.await_args.args[2].split('lang="fr"')
+    assert "PC-FR a été mis hors service" in french

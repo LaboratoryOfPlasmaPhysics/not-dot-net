@@ -100,6 +100,6 @@ async def test_broken_override_falls_back_to_default(caplog):
     await mail_templates_config.set(MailTemplatesConfig(
         overrides={"approve": EmailTemplate(subject="{{ oops", body="<p>x</p>")}))  # bad Jinja
     subject, _ = await render_email("approve", BASE_CTX)
-    assert subject == DEFAULT_TEMPLATES["approve"].subject.replace(
-        "{{ workflow_label }}", "VPN")  # default rendered, not the broken override
+    assert subject.startswith(DEFAULT_TEMPLATES["approve"].subject.replace(
+        "{{ workflow_label }}", "VPN") + " / ")  # default rendered, not the broken override
     assert any("failed to render" in r.message for r in caplog.records)

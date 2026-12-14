@@ -186,6 +186,21 @@ _STATUS_NOTICE: dict[ResourceStatus, tuple[str, str]] = {
         "We've recorded the return of your booked resource. Thank you.",
     ),
 }
+# The French half of the same mails (UX-4).
+_STATUS_NOTICE_FR: dict[ResourceStatus, tuple[str, str]] = {
+    ResourceStatus.READY: (
+        "Votre ressource est prête à être récupérée",
+        "La ressource que vous avez réservée est prête à être récupérée.",
+    ),
+    ResourceStatus.IN_USE: (
+        "Retrait de la ressource confirmé",
+        "Nous avons noté que vous avez récupéré la ressource réservée.",
+    ),
+    ResourceStatus.RETURNED: (
+        "Retour de la ressource confirmé",
+        "Nous avons noté le retour de la ressource réservée. Merci.",
+    ),
+}
 
 
 def _resource_status_context(*, user, resource, subject_line, headline, bookings_url) -> dict:
@@ -245,7 +260,9 @@ async def _notify_status_change(resource: Resource, new_status: ResourceStatus,
                                            bookings_url=bookings_url)
             ctx["app_name"] = app_name
             ctx["app_url"] = app_url
-            subject, body = await render_email("resource_status", ctx)
+            subject_fr, headline_fr = _STATUS_NOTICE_FR[new_status]
+            subject, body = await render_email("resource_status", ctx,
+                                               fr={"subject_line": subject_fr, "headline": headline_fr})
             await send_mail(booking_user.email, subject, body)
             return
 
@@ -264,7 +281,9 @@ async def _notify_status_change(resource: Resource, new_status: ResourceStatus,
                                                bookings_url=bookings_url)
                 ctx["app_name"] = app_name
                 ctx["app_url"] = app_url
-                subject, body = await render_email("resource_out_of_service", ctx)
+                subject, body = await render_email(
+                    "resource_out_of_service", ctx,
+                    fr={"headline": f"{resource.name} a été mis hors service."})
                 await send_mail(u.email, subject, body)
 
 
@@ -572,12 +591,19 @@ def booking_last_day(end_date: date) -> date:
     return end_date - timedelta(days=1)
 
 
-def _booking_reminder_delay_label(days_until_end: int) -> str:
+_DELAY_LABELS = {  # locale -> (today, one day, n days)
+    "en": ("today", "in 1 day", "in {n} days"),
+    "fr": ("aujourd'hui", "dans 1 jour", "dans {n} jours"),
+}
+
+
+def _booking_reminder_delay_label(days_until_end: int, locale: str = "en") -> str:
+    today, one_day, n_days = _DELAY_LABELS[locale]
     if days_until_end == 0:
-        return "today"
+        return today
     if days_until_end == 1:
-        return "in 1 day"
-    return f"in {days_until_end} days"
+        return one_day
+    return n_days.format(n=days_until_end)
 
 
 def _booking_reminder_context(*, user, booking, resource, delay_label, bookings_url) -> dict:
@@ -644,7 +670,9 @@ async def send_booking_end_reminders(today: date | None = None) -> int:
                                             delay_label=delay_label, bookings_url=bookings_url)
             ctx["app_name"] = app_name
             ctx["app_url"] = app_url
-            subject, body = await render_email("booking_reminder", ctx)
+            subject, body = await render_email(
+                "booking_reminder", ctx,
+                fr={"delay_label": _booking_reminder_delay_label(days_until_end, "fr")})
             await send_mail(user.email, subject, body)
             sent_lead_days.update(due_leads)
             booking.reminder_sent_lead_days = sorted(sent_lead_days)

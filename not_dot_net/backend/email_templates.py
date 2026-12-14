@@ -11,6 +11,7 @@ from markupsafe import Markup
 from pydantic import BaseModel, Field
 
 from not_dot_net.backend.app_config import section
+from not_dot_net.backend.workflow_config import workflows_config
 
 logger = logging.getLogger("not_dot_net.email_templates")
 
@@ -20,6 +21,10 @@ COMMON_VARIABLES = ["app_name", "app_url", "recipient_name"]
 class EmailTemplate(BaseModel):
     subject: str
     body: str
+    # The French half, sent after the English one (UX-4). Empty: English only,
+    # e.g. an admin override written before French existed.
+    subject_fr: str = ""
+    body_fr: str = ""
 
 
 @dataclass(frozen=True)
@@ -42,7 +47,7 @@ DEFAULT_LAYOUT = """\
   </div>
   <div style="padding:12px 16px;color:#888;font-size:12px;border-top:1px solid #eee">
     <a href="{{ app_url }}" style="color:#0F52AC">{{ app_name }}</a> —
-    this is an automated message, please do not reply.
+    automated message, please do not reply / message automatique, merci de ne pas répondre.
   </div>
 </div>"""
 
@@ -51,7 +56,7 @@ def _t(subject: str, body: str) -> EmailTemplate:
     return EmailTemplate(subject=subject, body=body)
 
 
-DEFAULT_TEMPLATES: dict[str, EmailTemplate] = {
+_ENGLISH: dict[str, EmailTemplate] = {
     "submit": _t(
         "A new {{ workflow_label }} request needs your attention",
         "<p>Hello {{ recipient_name }},</p>"
@@ -190,6 +195,155 @@ DEFAULT_TEMPLATES: dict[str, EmailTemplate] = {
     ),
 }
 
+# key -> (subject, body). The subject is the second half of "English / French",
+# so it drops the [app name] prefix the English one already carries.
+_FRENCH: dict[str, tuple[str, str]] = {
+    "submit": (
+        "Une nouvelle demande {{ workflow_label }} attend votre action",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>Une nouvelle demande <strong>{{ workflow_label }}</strong>"
+        "{% if requester_name %} de {{ requester_name }}{% endif %}"
+        " a été déposée et attend votre action.</p>"
+        "<p><a href=\"{{ request_url }}\">Voir la demande</a></p>",
+    ),
+    "step_assigned": (
+        "Action attendue : {{ step_label }} pour {{ workflow_label }}",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>Une action vous attend sur <strong>{{ workflow_label }}</strong> : "
+        "{{ step_label }}.</p>"
+        "<p><a href=\"{{ request_url }}\">Ouvrir la demande</a></p>",
+    ),
+    "approve": (
+        "Votre demande {{ workflow_label }} a été acceptée",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>Votre demande <strong>{{ workflow_label }}</strong> a été acceptée.</p>"
+        "<p><a href=\"{{ request_url }}\">Voir votre demande</a></p>",
+    ),
+    "reject": (
+        "Votre demande {{ workflow_label }} a été refusée",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>Votre demande <strong>{{ workflow_label }}</strong> a été refusée.</p>"
+        "<p><a href=\"{{ request_url }}\">Voir votre demande</a></p>",
+    ),
+    "token_link": (
+        "Merci de compléter vos informations pour {{ workflow_label }}",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>Merci de compléter vos informations pour <strong>{{ workflow_label }}</strong> "
+        "en suivant ce lien :</p>"
+        "<p><a href=\"{{ token_url }}\">{{ token_url }}</a></p>",
+    ),
+    "verification_code": (
+        "Votre code : {{ code }}",
+        "<p>Bonjour,</p>"
+        "<p>Le Laboratoire de Physique des Plasmas (LPP) vous a demandé de remplir vos "
+        "informations pour <strong>{{ workflow_label }}</strong>. Pour vérifier que le lien "
+        "vous est bien parvenu, saisissez ce code sur la page :</p>"
+        "<p style=\"font-size:24px;letter-spacing:4px\"><strong>{{ code }}</strong></p>"
+        "<p>Il expire dans {{ expiry_minutes }} minutes. Si vous n'avez rien demandé, ignorez ce message.</p>",
+    ),
+    "corrections_with_link": (
+        "Corrections demandées pour votre dossier {{ workflow_label }}",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>L'équipe administrative demande des corrections sur votre dossier "
+        "<strong>{{ workflow_label }}</strong>.</p>"
+        "<p>Merci de mettre vos informations à jour ici :</p>"
+        "<p><a href=\"{{ token_url }}\">{{ token_url }}</a></p>",
+    ),
+    "request_corrections": (
+        "Corrections demandées pour votre dossier {{ workflow_label }}",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>L'équipe administrative demande des corrections sur votre dossier "
+        "<strong>{{ workflow_label }}</strong>.</p>"
+        "<p>Merci d'utiliser le lien reçu précédemment pour mettre vos informations à jour.</p>",
+    ),
+    "complete": (
+        "Votre {{ workflow_label }} est terminée : bienvenue !",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>Votre <strong>{{ workflow_label }}</strong> est terminée. "
+        "Votre compte a été créé.</p>"
+        "<p><a href=\"{{ app_url }}\">Se connecter à l'intranet</a></p>",
+    ),
+    "account_created": (
+        "{{ workflow_label }} : votre compte est prêt",
+        "<p>Bonjour {{ display_name }},</p>"
+        "<p>Votre compte a été créé :</p>"
+        "<ul>"
+        "<li><strong>Identifiant :</strong> {{ sam }}</li>"
+        "<li><strong>E-mail :</strong> {{ mail }}</li>"
+        "</ul>"
+        "<p>Votre administrateur vous donnera votre mot de passe initial ; il vous sera "
+        "demandé de le changer à la première connexion.</p>"
+        "<p><a href=\"{{ app_url }}\">Se connecter à l'intranet</a></p>",
+    ),
+    "pending_digest": (
+        "{{ count }} demande(s) vous attendent",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>{{ count }} demande(s) attendent votre action, la plus ancienne depuis "
+        "{{ oldest_days }} jour(s) :</p>"
+        "<ul>{% for item in items %}"
+        "<li><a href=\"{{ item.url }}\">{{ item.label }}</a> — {{ item.step }}, "
+        "{{ item.age_days }} jour(s)</li>"
+        "{% endfor %}</ul>"
+        "<p><a href=\"{{ app_url }}\">Ouvrir le tableau de bord</a></p>",
+    ),
+    "booking_reminder": (
+        "Votre réservation se termine {{ delay_label }}",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>Votre réservation se termine bientôt.</p>"
+        "<table>"
+        "<tr><td><strong>Ressource</strong></td><td>{{ resource_name }}</td></tr>"
+        "<tr><td><strong>Début</strong></td><td>{{ start_date }}</td></tr>"
+        "<tr><td><strong>Fin</strong></td><td>{{ end_date }}</td></tr>"
+        "<tr><td><strong>Système</strong></td><td>{{ os }}</td></tr>"
+        "<tr><td><strong>Logiciels</strong></td><td>{{ software }}</td></tr>"
+        "</table>"
+        "<p>Pensez à rendre ou libérer la ressource à la fin de votre réservation.</p>"
+        "<p><a href=\"{{ bookings_url }}\">Voir vos réservations</a></p>",
+    ),
+    "resource_status": (
+        "{{ subject_line }}",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>{{ headline }}</p>"
+        "<table>"
+        "<tr><td><strong>Ressource</strong></td><td>{{ resource_name }}</td></tr>"
+        "<tr><td><strong>Lieu</strong></td><td>{{ location }}</td></tr>"
+        "</table>"
+        "<p><a href=\"{{ bookings_url }}\">Voir vos réservations</a></p>",
+    ),
+    "booking_migrated": (
+        "Votre réservation a été déplacée sur {{ new_resource_name }}",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>Votre réservation a été déplacée sur une autre ressource.</p>"
+        "<table>"
+        "<tr><td><strong>Ancienne ressource</strong></td><td>{{ old_resource_name }}</td></tr>"
+        "<tr><td><strong>Nouvelle ressource</strong></td><td>{{ new_resource_name }}</td></tr>"
+        "<tr><td><strong>Lieu</strong></td><td>{{ location }}</td></tr>"
+        "<tr><td><strong>Début</strong></td><td>{{ start_date }}</td></tr>"
+        "<tr><td><strong>Dernier jour d'utilisation</strong></td><td>{{ last_day }}</td></tr>"
+        "</table>"
+        "<p><a href=\"{{ bookings_url }}\">Voir vos réservations</a></p>",
+    ),
+    "resource_out_of_service": (
+        "Ressource hors service : {{ resource_name }}",
+        "<p>Bonjour {{ recipient_name }},</p>"
+        "<p>{{ headline }}</p>"
+        "<table>"
+        "<tr><td><strong>Ressource</strong></td><td>{{ resource_name }}</td></tr>"
+        "<tr><td><strong>Lieu</strong></td><td>{{ location }}</td></tr>"
+        "</table>"
+        "<p><a href=\"{{ bookings_url }}\">Voir les réservations</a></p>",
+    ),
+}
+
+DEFAULT_TEMPLATES: dict[str, EmailTemplate] = {
+    key: tpl.model_copy(update={"subject_fr": _FRENCH[key][0], "body_fr": _FRENCH[key][1]})
+    for key, tpl in _ENGLISH.items()
+}
+
+# Context values holding workflow or step names: the French half reads them
+# through the workflows' glossary.
+WORKFLOW_NAME_KEYS = ("workflow_label", "step_label")
+
 
 EMAIL_EVENTS: list[EmailEvent] = [
     EmailEvent("submit", "Workflow", "New request submitted",
@@ -277,9 +431,19 @@ _env = SandboxedEnvironment(autoescape=True)
 _subject_env = SandboxedEnvironment(autoescape=False)
 
 
-def _render(template: EmailTemplate, layout: str, context: dict) -> tuple[str, str]:
+def _render(template: EmailTemplate, layout: str, context: dict,
+            context_fr: dict | None = None) -> tuple[str, str]:
+    """English, then French when the template has it (UX-4)."""
     subject = _subject_env.from_string(template.subject).render(**context)
     inner = _env.from_string(template.body).render(**context)
+    if template.body_fr:
+        context_fr = context_fr if context_fr is not None else context
+        inner_fr = _env.from_string(template.body_fr).render(**context_fr)
+        inner = (f'<div lang="en">{inner}</div>'
+                 '<hr style="border:none;border-top:1px solid #ddd;margin:20px 0">'
+                 f'<div lang="fr">{inner_fr}</div>')
+        if template.subject_fr:
+            subject += " / " + _subject_env.from_string(template.subject_fr).render(**context_fr)
     # Merge instead of a `content=` kwarg: a context key named "content" would
     # raise TypeError, which bypasses render_email's TemplateError fallback.
     body_html = _env.from_string(layout).render({**context, "content": Markup(inner)})
@@ -291,13 +455,21 @@ async def get_template(key: str) -> EmailTemplate:
     return cfg.overrides.get(key) or DEFAULT_TEMPLATES[key]
 
 
-async def render_email(key: str, context: dict) -> tuple[str, str]:
+async def render_email(key: str, context: dict, *, fr: dict | None = None) -> tuple[str, str]:
+    """`fr` replaces context values for the French half: sentences the caller wrote."""
     cfg = await mail_templates_config.get()
     template = cfg.overrides.get(key) or DEFAULT_TEMPLATES[key]
     layout = cfg.layout or DEFAULT_LAYOUT
+    context_fr = {**context, **await _french_workflow_names(context), **(fr or {})}
     try:
-        return _render(template, layout, context)
+        return _render(template, layout, context, context_fr)
     except TemplateError:
         logger.warning("Email template %r failed to render; using default", key,
                        exc_info=True)
-        return _render(DEFAULT_TEMPLATES[key], DEFAULT_LAYOUT, context)
+        return _render(DEFAULT_TEMPLATES[key], DEFAULT_LAYOUT, context, context_fr)
+
+
+async def _french_workflow_names(context: dict) -> dict:
+    glossary = (await workflows_config.get()).translations.get("fr", {})
+    return {key: glossary.get(context[key], context[key])
+            for key in WORKFLOW_NAME_KEYS if isinstance(context.get(key), str)}

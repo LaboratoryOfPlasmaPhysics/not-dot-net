@@ -291,3 +291,20 @@ def test_resource_status_context_defaults_blank_location():
     assert ctx["recipient_name"] == "m@lpp.fr"   # falls back to email
     assert ctx["location"] == "-"
     assert ctx["subject_line"] == "Ready"
+
+
+def test_delay_label_in_french():
+    assert _booking_reminder_delay_label(0, "fr") == "aujourd'hui"
+    assert _booking_reminder_delay_label(1, "fr") == "dans 1 jour"
+    assert _booking_reminder_delay_label(7, "fr") == "dans 7 jours"
+
+
+async def test_the_reminder_subject_says_the_delay_in_both_languages():
+    user = await _create_user(email="bi@test.com")
+    resource = await _create_resource(name="Bilingual PC")
+    await _create_booking(user, resource, end_offset_days=3)
+    await bookings_config.set(BookingsConfig(reminder_lead_days=[2]))
+    with patch("not_dot_net.backend.booking_service.send_mail", new_callable=AsyncMock) as send:
+        await send_booking_end_reminders(today=date(2026, 5, 26))
+    subject = send.await_args.args[1]
+    assert "in 2 days" in subject and "dans 2 jours" in subject
