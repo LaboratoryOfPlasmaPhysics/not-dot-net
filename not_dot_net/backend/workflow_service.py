@@ -523,28 +523,51 @@ async def cancel_request(
         if req.status != RequestStatus.IN_PROGRESS:
             raise ValueError("Only in-progress requests can be cancelled")
 
-        req.status = RequestStatus.CANCELLED
-        await release_request_bookings(session, req.id)
-        req.token = None
-        req.token_expires_at = None
-
-        event = WorkflowEvent(
-            request_id=req.id,
-            step_key=req.current_step,
-            action="cancel",
-            actor_id=actor_id,
-        )
-        session.add(event)
+        await _mark_cancelled(session, req, actor_id, "cancel")
         await session.commit()
 
-        await schedule_file_retention(req.id, RequestStatus.CANCELLED)
+    await _after_cancel(req, actor_id, "cancel")
+    return req
 
-        await log_audit(
-            "workflow", "cancel",
-            actor_id=actor_id,
-            target_type="request", target_id=req.id,
-        )
-        return req
+
+async def _mark_cancelled(session, req: WorkflowRequest, actor_id, action: str) -> None:
+    req.status = RequestStatus.CANCELLED
+    await release_request_bookings(session, req.id)
+    req.token = None
+    req.token_expires_at = None
+    session.add(WorkflowEvent(
+        request_id=req.id, step_key=req.current_step, action=action, actor_id=actor_id,
+    ))
+
+
+async def _after_cancel(req: WorkflowRequest, actor_id, action: str) -> None:
+    await schedule_file_retention(req.id, RequestStatus.CANCELLED)
+    await log_audit("workflow", action, actor_id=actor_id, target_type="request", target_id=req.id)
+
+
+async def cancel_abandoned_requests() -> int:
+    """Cancel requests whose newcomer link expired long ago; return how many.
+
+    Nobody else can move them on, and until cancelled their personal
+    documents have no deletion deadline. A resent link pushes the expiry
+    forward, so a request someone is still chasing is left alone.
+    """
+    cfg = await workflows_config.get()
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=cfg.abandoned_after_days)
+    async with session_scope() as session:
+        abandoned = (await session.scalars(
+            select(WorkflowRequest).where(
+                WorkflowRequest.status == RequestStatus.IN_PROGRESS,
+                WorkflowRequest.token_expires_at.is_not(None),
+                WorkflowRequest.token_expires_at < cutoff,
+            ).with_for_update()
+        )).all()
+        for req in abandoned:
+            await _mark_cancelled(session, req, None, "expire")
+        await session.commit()
+    for req in abandoned:
+        await _after_cancel(req, None, "expire")
+    return len(abandoned)
 
 
 async def delete_request(request_id: uuid.UUID, actor_user) -> None:

@@ -54,7 +54,7 @@ def add_scheduled_jobs(scheduler) -> None:
     """
     from apscheduler.triggers.cron import CronTrigger
     from not_dot_net.backend.booking_service import run_booking_reminder_job
-    from not_dot_net.backend.encrypted_storage import run_retention_purge_job
+    from not_dot_net.backend.retention import run_retention_purge_job
     from not_dot_net.backend.workflow_digest import run_pending_digest_job
 
     scheduler.add_job(

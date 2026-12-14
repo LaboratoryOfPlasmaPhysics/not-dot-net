@@ -24,9 +24,8 @@ async def test_retention_purge_job_deletes_expired_files():
     from sqlalchemy import select
 
     from not_dot_net.backend.db import session_scope
-    from not_dot_net.backend.encrypted_storage import (
-        EncryptedFile, run_retention_purge_job, store_encrypted,
-    )
+    from not_dot_net.backend.encrypted_storage import EncryptedFile, store_encrypted
+    from not_dot_net.backend.retention import run_retention_purge_job
 
     enc = await store_encrypted(b"secret-doc", "id.pdf", "application/pdf", uploaded_by=None)
     async with session_scope() as session:

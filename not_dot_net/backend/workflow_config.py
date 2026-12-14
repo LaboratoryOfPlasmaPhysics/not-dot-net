@@ -15,6 +15,9 @@ from not_dot_net.config import TenureHookConfig, WorkflowConfig
 
 class WorkflowsConfig(BaseModel):
     token_expiry_days: int = 30
+    # Days after the newcomer's link expired before the unfinished request is
+    # cancelled, which schedules its personal documents for deletion.
+    abandoned_after_days: int = 30
     verification_code_expiry_minutes: int = 15
     max_upload_size_mb: int = 10
     workflows: dict[str, WorkflowConfig] = Field(default_factory=default_workflows)

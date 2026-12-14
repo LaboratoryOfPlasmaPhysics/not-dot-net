@@ -326,7 +326,8 @@ def _render_timeline(events, actor_names, field_labels, wf):
                 )
 
                 ts = format_datetime(ev.created_at)
-                actor = actor_names.get(ev.actor_id, t("via_token") if ev.actor_id is None else "")
+                actor = (t("by_the_system") if ev.action == "expire"
+                         else actor_names.get(ev.actor_id, t("via_token") if ev.actor_id is None else ""))
                 ui.label(ts).classes("text-[11px] text-grey")
                 ui.label(f"{actor} — {event_label(wf, ev.step_key, ev.action)}").classes("font-semibold text-sm")
 
@@ -345,7 +346,16 @@ def _render_timeline(events, actor_names, field_labels, wf):
                                 ui.label(f"{label}: {v}").classes("text-xs text-grey-8")
 
 
+def _is_purged(f) -> bool:
+    """The retention purge removed the content; only the row remains."""
+    return f.encrypted_file_id is None and f.storage_path in ("encrypted", "purged")
+
+
 def _render_file_download(f, field_label, user):
+    if _is_purged(f):
+        with ui.row().classes("items-center gap-1"):
+            ui.label(f"{field_label}: {f.filename} — {t('file_purged')}").classes("text-xs text-grey-8")
+        return
     if f.encrypted_file_id:
         async def download(fid=f.encrypted_file_id):
             from not_dot_net.backend.permissions import has_permissions
