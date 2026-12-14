@@ -215,6 +215,14 @@ def test_a_known_device_skips_the_account_budget():
     assert retry_after_seconds("alice", "10.9.9.9", known_device=True) == 0
 
 
+def test_a_known_device_still_has_an_account_cap():
+    """A stolen device cookie plus a fresh address per guess must stay bounded."""
+    from not_dot_net.backend.auth.login_throttle import MAX_DEVICE_ACCOUNT_FAILURES
+    for n in range(MAX_DEVICE_ACCOUNT_FAILURES):
+        record_failure("alice", f"10.{n // 250}.0.{n % 250}")
+    assert retry_after_seconds("alice", "10.9.9.9", known_device=True) > 0
+
+
 async def test_login_sets_a_device_cookie_only_the_server_can_make(user):
     """The exemption must rest on something a guesser can't forge: an address
     is client data in the cluster, a signed cookie is not."""
@@ -240,3 +248,19 @@ async def test_login_sets_a_device_cookie_only_the_server_can_make(user):
 
     assert (await attempt("forged")).headers["location"] == "/login?error=throttled"
     assert (await attempt(device)).headers["location"] == "/"
+
+
+
+def test_a_device_cookie_expires_server_side(monkeypatch):
+    """A cookie is only as good as its age: the browser's max-age is not a control."""
+    import sys
+    from types import SimpleNamespace
+    login_page = sys.modules.get("not_dot_net.frontend.login") or __import__("not_dot_net.frontend.login", fromlist=["x"])
+    issued = login_page._device_cookie("alice")
+    request = SimpleNamespace(cookies={login_page.DEVICE_COOKIE: issued})
+    assert login_page._is_known_device(request, "alice")
+    assert not login_page._is_known_device(request, "bob")
+
+    real_time = login_page.time.time
+    monkeypatch.setattr(login_page.time, "time", lambda: real_time() + login_page.DEVICE_COOKIE_MAX_AGE + 1)
+    assert not login_page._is_known_device(request, "alice")

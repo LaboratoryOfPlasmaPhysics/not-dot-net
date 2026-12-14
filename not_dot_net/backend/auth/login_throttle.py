@@ -14,8 +14,9 @@ A third budget per account, whatever the address, bounds guesses at one AD
 account even when the address is a lie: in the cluster every peer is a trusted
 proxy, so a LAN client can write any X-Forwarded-For it likes. Anyone can trip
 that budget by naming the account, so a browser holding the account's signed
-device cookie (set on a successful login) skips it and keeps only its
-per-address limit. An address can't earn that: in the cluster it is client data.
+device cookie (set on a successful login) gets a larger account cap instead:
+large enough that a guesser can't lock the owner out, still bounded if the
+cookie is stolen. An address can't earn that: in the cluster it is client data.
 
 In-process dict, like the mail outbox worker — single replica.
 """
@@ -25,6 +26,7 @@ import time
 MAX_FAILURES = 8
 MAX_IP_FAILURES = 30
 MAX_ACCOUNT_FAILURES = 20
+MAX_DEVICE_ACCOUNT_FAILURES = 100
 LOCKOUT_S = 300.0
 
 # key -> (failure count, timestamp of the last failure). A key is
@@ -59,7 +61,8 @@ def _remaining(key, limit: int) -> int:
 
 def retry_after_seconds(username: str, ip: str, *, known_device: bool = False) -> int:
     """Seconds the caller must wait, or 0 if the attempt may proceed."""
-    account_wait = 0 if known_device else _remaining(_account_key(username), MAX_ACCOUNT_FAILURES)
+    account_limit = MAX_DEVICE_ACCOUNT_FAILURES if known_device else MAX_ACCOUNT_FAILURES
+    account_wait = _remaining(_account_key(username), account_limit)
     return max(
         _remaining(_user_key(username, ip), MAX_FAILURES),
         _remaining(_ip_key(ip), MAX_IP_FAILURES),

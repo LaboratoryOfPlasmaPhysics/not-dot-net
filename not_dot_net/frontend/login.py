@@ -1,6 +1,7 @@
 import asyncio
 import hmac
 import logging
+import time
 from html import escape as html_escape
 from typing import Optional
 from urllib.parse import urlencode, urlparse
@@ -117,7 +118,7 @@ async def handle_login(
     for header_value in cookie_response.headers.getlist("set-cookie"):
         response.headers.append("set-cookie", header_value)
     response.set_cookie(
-        DEVICE_COOKIE, _device_signature(username), max_age=DEVICE_COOKIE_MAX_AGE,
+        DEVICE_COOKIE, _device_cookie(username), max_age=DEVICE_COOKIE_MAX_AGE,
         httponly=True, secure=cookie_transport.cookie_secure, samesite="lax",
     )
 
@@ -127,18 +128,29 @@ async def handle_login(
 
 # Marks a browser that logged in to an account, so a guesser naming that account
 # can't lock its owner out (see login_throttle). Not a session: survives logout.
+# "<issued unix time>.<HMAC of account and issue time>", refused once too old.
 DEVICE_COOKIE = "ndn_device"
 DEVICE_COOKIE_MAX_AGE = 30 * 24 * 3600
 
 
-def _device_signature(username: str) -> str:
+def _device_cookie(username: str, issued: int | None = None) -> str:
+    issued = int(time.time()) if issued is None else issued
+    return f"{issued}.{_device_signature(username, issued)}"
+
+
+def _device_signature(username: str, issued: int) -> str:
     from not_dot_net.backend import users
-    key = users._secrets.jwt_secret.encode()
-    return hmac.new(key, b"device:" + username.strip().lower().encode(), "sha256").hexdigest()
+    # Own key, derived: a device cookie must never verify as anything signed with the JWT secret.
+    key = hmac.new(users._secrets.jwt_secret.encode(), b"ndn-device-cookie", "sha256").digest()
+    message = f"{username.strip().lower()}:{issued}".encode()
+    return hmac.new(key, message, "sha256").hexdigest()
 
 
 def _is_known_device(request: Request, username: str) -> bool:
-    return hmac.compare_digest(request.cookies.get(DEVICE_COOKIE, ""), _device_signature(username))
+    issued, _, signature = request.cookies.get(DEVICE_COOKIE, "").partition(".")
+    if not issued.isdigit() or time.time() - int(issued) > DEVICE_COOKIE_MAX_AGE:
+        return False
+    return hmac.compare_digest(signature, _device_signature(username, int(issued)))
 
 
 async def _audit_failed_superuser_login(username: str, request: Request) -> None:
