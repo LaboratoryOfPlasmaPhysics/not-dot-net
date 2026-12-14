@@ -9,6 +9,7 @@ from nicegui import ui
 
 from not_dot_net.backend.field_definitions import field_definitions_config, resolve_step_fields
 from not_dot_net.backend.vocabularies import resolve_terms, term_label
+from not_dot_net.backend.workflow_uploads import ALLOWED_EXTENSIONS
 from not_dot_net.config import WorkflowStepConfig, step_display
 from not_dot_net.frontend.i18n import DEFAULT_LOCALE, TRANSLATIONS, get_locale, t
 from not_dot_net.frontend.widgets import action_button, confirm_dialog
@@ -110,6 +111,12 @@ async def _nominatim_reverse(lat: float, lon: float) -> str:
         return ""
 
 
+def _notify_upload_rejected(max_upload_size_mb: int) -> None:
+    formats = ", ".join(sorted(ext.lstrip(".").upper() for ext in ALLOWED_EXTENSIONS))
+    ui.notify(t("upload_rejected", max_size_mb=max_upload_size_mb, formats=formats),
+              color="negative", multi_line=True)
+
+
 async def _render_field(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, width_class):
     label = t(field_cfg.label) if field_cfg.label else field_cfg.name
     if field_cfg.required:
@@ -153,7 +160,8 @@ async def _render_field(field_cfg, data, fields, files, on_file_upload, max_uplo
                         auto_upload=True,
                         max_file_size=max_upload_size_mb * 1024 * 1024,
                         on_upload=lambda e, name=field_cfg.name: on_file_upload(name, e),
-                    ).props("outlined flat accept='.pdf,.jpg,.jpeg,.png,.doc,.docx'").classes("w-full")
+                        on_rejected=lambda: _notify_upload_rejected(max_upload_size_mb),
+                    ).props(f"outlined flat accept='{','.join(sorted(ALLOWED_EXTENSIONS))}'").classes("w-full")
                 else:
                     ui.label(f"{label}: {t('no_upload_available')}").classes("text-grey text-sm")
 
@@ -175,12 +183,13 @@ async def _render_field(field_cfg, data, fields, files, on_file_upload, max_uplo
             label=label,
             options={value: value} if value else {},
             value=value or None,
-            with_input=True,
+            new_value_mode="add-unique",
         ).props("outlined dense stack-label use-input hide-selected fill-input input-debounce=500").classes("w-full")
         loc_map = ui.leaflet(center=(48.71, 2.21), zoom=4).classes("w-full rounded mt-3").style("height: 450px")
         loc_marker = None
         ignore_next_input = False
         reverse_lookup_running = False
+        typed_text = ""
 
         def _set_marker(lat: float, lon: float):
             nonlocal loc_marker
@@ -192,27 +201,31 @@ async def _render_field(field_cfg, data, fields, files, on_file_upload, max_uplo
                 loc_marker = loc_map.marker(latlng=(lat, lon))
 
         async def _on_input_value(e, sel=loc_select):
-            nonlocal ignore_next_input, nominatim_results
+            nonlocal ignore_next_input, nominatim_results, typed_text
             if ignore_next_input:
                 ignore_next_input = False
                 return
             query = e.args if isinstance(e.args, str) else ""
+            typed_text = query.strip()
             if len(query) < 3:
                 return
             nominatim_results = await _nominatim_search(query)
-            sel.set_options({r["display_name"]: r["display_name"] for r in nominatim_results})
+            # Results can land after the person left the field: keep what they settled on.
+            kept = {sel.value: sel.value} if sel.value else {}
+            sel.set_options({**kept, **{r["display_name"]: r["display_name"] for r in nominatim_results}})
 
         def _on_select_change(e, sel=loc_select):
-            nonlocal loc_marker
+            nonlocal loc_marker, typed_text
             chosen = sel.value
             if not chosen:
                 return
+            typed_text = chosen
             match = next((r for r in nominatim_results if r["display_name"] == chosen), None)
             if match:
                 _set_marker(match["lat"], match["lon"])
 
         async def _on_map_click(e, sel=loc_select):
-            nonlocal ignore_next_input, reverse_lookup_running
+            nonlocal ignore_next_input, reverse_lookup_running, typed_text
             if reverse_lookup_running:
                 ui.notify(t("location_lookup_wait"), color="warning")
                 return
@@ -233,10 +246,20 @@ async def _render_field(field_cfg, data, fields, files, on_file_upload, max_uplo
                 ignore_next_input = True
                 sel.set_options({label: label})
                 sel.set_value(label)
+                typed_text = label
             finally:
                 reverse_lookup_running = False
 
+        def _keep_typed_text(e, sel=loc_select):
+            # An address OpenStreetMap doesn't know is still the person's address.
+            text = (e.args if isinstance(e.args, str) else "").strip() or typed_text
+            if text and text != sel.value:
+                sel.set_options({**sel.options, text: text})
+                sel.set_value(text)
+
         loc_select.on("input-value", lambda e: asyncio.ensure_future(_on_input_value(e)))
+        # The search text arrives debounced; read the box itself so a quick Tab loses nothing.
+        loc_select.on("blur", _keep_typed_text, js_handler="(e) => emit(e?.target?.value ?? '')")
         loc_select.on("update:model-value", _on_select_change)
         loc_map.on("map-click", _on_map_click)
         fields[field_cfg.name] = loc_select
