@@ -17,8 +17,12 @@ from not_dot_net.backend.workflow_service import (
     token_session_is_verified,
 )
 from not_dot_net.backend.workflow_engine import get_current_step_config
+from not_dot_net.backend.db import User, session_scope
+from not_dot_net.backend.email_templates import render_email
 from not_dot_net.backend.mail import send_mail
+from not_dot_net.config import org_config
 from not_dot_net.frontend.i18n import apply_client_locale, t
+from not_dot_net.frontend.public_page import public_header
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.step_uploads import make_upload_handler
 from not_dot_net.frontend.workflow_step import render_step_form
@@ -58,10 +62,44 @@ def _make_save_draft_handler(request_id, token: str):
     return handle_save_draft
 
 
+def mask_email(address: str) -> str:
+    """Enough for the newcomer to recognise their address; not enough to read it off a shoulder."""
+    local, at, domain = address.partition("@")
+    return f"{local[:1]}•••@{domain}" if local and at else address
+
+
+async def _requester_name(req) -> str | None:
+    if req.created_by is None:
+        return None
+    async with session_scope() as session:
+        requester = await session.get(User, req.created_by)
+    return (requester.full_name or requester.email) if requester else None
+
+
+async def _send_code_mail(req, workflow_label: str, code: str, expiry_minutes: int) -> None:
+    org = await org_config.get()
+    subject, body = await render_email("verification_code", {
+        "app_name": org.app_name,
+        "app_url": f"{org.base_url.rstrip('/')}/",
+        "recipient_name": "",
+        "workflow_label": workflow_label,
+        "code": code,
+        "expiry_minutes": expiry_minutes,
+    })
+    await send_mail(req.target_email, subject, body)
+
+
+def _intro(req, requester: str | None) -> None:
+    ui.label(t("token_intro", email=mask_email(req.target_email or ""))).classes("mb-1")
+    if requester:
+        ui.label(t("token_requested_by", name=requester)).classes("text-sm text-grey-8 mb-4")
+
+
 def setup():
     @ui.page("/workflow/token/{token}")
     async def token_page(token: str):
         apply_client_locale()
+        public_header(home_button=False)
         req = await get_request_by_token(token)
 
         if req is None:
@@ -100,21 +138,16 @@ def setup():
                         ui.notify(t("code_already_sent"), color="info")
                     return
                 wf_cfg = await workflows_config.get()
-                expiry = wf_cfg.verification_code_expiry_minutes
-                await send_mail(
-                    req.target_email,
-                    f"Your verification code for {wf.label}",
-                    f"<p>Your verification code is: <strong>{code}</strong></p>"
-                    f"<p>This code expires in {expiry} minutes.</p>",
-                )
+                await _send_code_mail(req, wf.label, code, wf_cfg.verification_code_expiry_minutes)
                 container.clear()
                 with container:
                     _render_code_input(container, req, token, step_config, wf, send_code)
 
             def _render_code_input(cont, request, tok, step, workflow, resend_fn):
-                ui.label(t("token_welcome")).classes("text-grey mb-4")
-                ui.label(t("code_sent")).classes("mb-2")
-                code_input = ui.input(label=t("verification_code")).props("outlined dense maxlength=6")
+                ui.label(t("code_sent_to", email=mask_email(request.target_email or ""))).classes("mb-2")
+                code_input = ui.input(label=t("verification_code")).props(
+                    "outlined dense maxlength=6 inputmode=numeric autocomplete=one-time-code autofocus"
+                )
 
                 async def check_code():
                     try:
@@ -129,6 +162,7 @@ def setup():
                     else:
                         ui.notify(t("invalid_code"), color="negative")
 
+                code_input.on("keydown.enter", check_code)
                 with ui.row().classes("gap-2 mt-2"):
                     ui.button(t("verify"), on_click=check_code).props("color=primary")
                     ui.button(t("resend_code"), on_click=resend_fn).props("flat")
@@ -162,7 +196,8 @@ def setup():
                     cont.clear()
                     with cont:
                         ui.icon("check_circle", size="xl", color="positive")
-                        ui.label(t("step_submitted")).classes("text-h6")
+                        ui.label(t("token_done_title")).classes("text-h6")
+                        ui.label(t("token_done_help")).classes("text-grey-8")
 
                 handle_submit = _make_submit_handler(
                     request.id, tok, on_success=_show_submitted,
@@ -179,13 +214,14 @@ def setup():
                     max_upload_size_mb=wf_cfg_form.max_upload_size_mb,
                 )
 
+            requester = await _requester_name(req)
             with container:
                 if await is_locked_out(req.id):
-                    ui.label(t("token_welcome")).classes("text-grey mb-4")
+                    _intro(req, requester)
                     ui.label(t("too_many_attempts")).classes("text-negative")
                     ui.label(t("too_many_attempts_help")).classes("text-sm text-grey")
                 elif await has_valid_code(req.id):
                     _render_code_input(container, req, token, step_config, wf, send_code)
                 else:
-                    ui.label(t("token_welcome")).classes("text-grey mb-4")
+                    _intro(req, requester)
                     ui.button(t("send_code"), on_click=send_code).props("color=primary")

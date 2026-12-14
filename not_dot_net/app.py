@@ -157,6 +157,9 @@ def create_app(
         response.headers.setdefault("Referrer-Policy", "same-origin")
         return response
 
+    # Quasar's "0.0B / 0.00%" upload counter says nothing; each uploader states its limits (UX-19).
+    ui.add_css(".q-uploader__subtitle { display: none; }", shared=True)
+
     app.include_router(login_router)
     app.include_router(health_router)
     app.include_router(floorplan_router)

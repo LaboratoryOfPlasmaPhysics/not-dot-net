@@ -1,5 +1,6 @@
 """A file already uploaded must carry over on corrections: shown as present,
 submittable without re-upload, and replaceable via the Replace button."""
+from not_dot_net.frontend.i18n import t
 import uuid
 from tests.token_helpers import accept_any_code
 from not_dot_net.backend.workflow_service import hash_token
@@ -65,7 +66,7 @@ async def test_existing_file_carries_over_and_submits(user: User, monkeypatch):
     await user.should_see("ALREADY.png")  # shown as already uploaded
 
     user.find("Submit").click()
-    await user.should_see("Step submitted")  # no re-upload required
+    await user.should_see(t("token_done_title"))  # no re-upload required
 
     async with session_scope() as s:
         req = (await s.execute(

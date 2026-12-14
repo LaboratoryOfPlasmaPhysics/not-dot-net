@@ -196,7 +196,7 @@ def _header(nav: _Navigation, user, logged_in: bool) -> None:
         tabs.on_value_change(nav.on_change)
         with ui.row().classes("items-center no-wrap"):
             _admin_menu(nav)
-            _language_toggle()
+            language_toggle()
             _account_menu(user, logged_in)
 
 
@@ -214,7 +214,7 @@ def _admin_menu(nav: _Navigation) -> None:
     nav.admin_button = button
 
 
-def _language_toggle() -> None:
+def language_toggle() -> None:
     def on_change(e):
         set_locale(e.value)
         ui.run_javascript("window.location.reload()")

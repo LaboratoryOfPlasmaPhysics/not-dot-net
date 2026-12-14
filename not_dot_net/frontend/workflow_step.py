@@ -111,9 +111,12 @@ async def _nominatim_reverse(lat: float, lon: float) -> str:
         return ""
 
 
+def _upload_formats() -> str:
+    return ", ".join(sorted({ext.lstrip(".").upper() for ext in ALLOWED_EXTENSIONS}))
+
+
 def _notify_upload_rejected(max_upload_size_mb: int) -> None:
-    formats = ", ".join(sorted(ext.lstrip(".").upper() for ext in ALLOWED_EXTENSIONS))
-    ui.notify(t("upload_rejected", max_size_mb=max_upload_size_mb, formats=formats),
+    ui.notify(t("upload_rejected", max_size_mb=max_upload_size_mb, formats=_upload_formats()),
               color="negative", multi_line=True)
 
 
@@ -162,6 +165,9 @@ async def _render_field(field_cfg, data, fields, files, on_file_upload, max_uplo
                         on_upload=lambda e, name=field_cfg.name: on_file_upload(name, e),
                         on_rejected=lambda: _notify_upload_rejected(max_upload_size_mb),
                     ).props(f"outlined flat accept='{','.join(sorted(ALLOWED_EXTENSIONS))}'").classes("w-full")
+                    ui.label(t("upload_hint", formats=_upload_formats(), max_size_mb=max_upload_size_mb)).classes(
+                        "text-xs text-grey-8"
+                    )
                 else:
                     ui.label(f"{label}: {t('no_upload_available')}").classes("text-grey text-sm")
 
@@ -185,7 +191,9 @@ async def _render_field(field_cfg, data, fields, files, on_file_upload, max_uplo
             value=value or None,
             new_value_mode="add-unique",
         ).props("outlined dense stack-label use-input hide-selected fill-input input-debounce=500").classes("w-full")
-        loc_map = ui.leaflet(center=(48.71, 2.21), zoom=4).classes("w-full rounded mt-3").style("height: 450px")
+        # Folded away: on a phone, a tall map in the form catches the one-finger scroll (UX-15).
+        with ui.expansion(t("pick_on_map"), icon="map", value=False).classes("w-full mt-1").props("dense"):
+            loc_map = ui.leaflet(center=(48.71, 2.21), zoom=4).classes("w-full rounded").style("height: 320px")
         loc_marker = None
         ignore_next_input = False
         reverse_lookup_running = False
@@ -427,6 +435,15 @@ async def render_step_form(
 
     resolved_fields = await resolve_step_fields(step)
 
+    # The progress line is drawn after the fields, but uploads must redraw it too.
+    progress = {"refresh": lambda: None}
+    if on_file_upload is not None:
+        upload = on_file_upload
+
+        async def on_file_upload(name, event):
+            await upload(name, event)
+            progress["refresh"]()
+
     fields: dict = {}
     containers: dict = {}
     state: dict = {}  # widget values, refreshed for visibility predicates
@@ -493,9 +510,12 @@ async def render_step_form(
     if "departure_date" in fields and "return_date" in fields:
         _wire_date_pair(fields["departure_date"], fields["return_date"])
 
-    # Completion status for partial-save steps
     if step.partial_save:
-        _render_completion_indicator(resolved_fields, state, files or {})
+        refresh_progress = _render_completion_indicator(resolved_fields, fields, files or {})
+        progress["refresh"] = refresh_progress
+        for widget in fields.values():
+            if hasattr(widget, "on_value_change"):
+                widget.on_value_change(lambda _e, r=refresh_progress: r())
 
     with ui.row().classes("mt-4 gap-2"):
         if on_save_draft and step.partial_save:
@@ -551,15 +571,27 @@ def _field_is_filled(field, data: dict, files: dict) -> bool:
     return bool(data.get(field.name))
 
 
-def _render_completion_indicator(fields: list, data: dict, files: dict):
-    """Show which required, currently-visible fields are filled (partial save)."""
+def _render_completion_indicator(fields: list, widgets: dict, files: dict):
+    """Show which required, currently-visible fields are filled (partial save).
+    Returns the function that redraws it from the widgets' current values."""
     from not_dot_net.config import is_field_visible
-    required = [f for f in fields if f.required and is_field_visible(f, data)]
-    if not required:
-        return
-    filled = sum(1 for f in required if _field_is_filled(f, data, files))
-    ui.linear_progress(value=filled / len(required)).classes("w-full mb-2")
-    ui.label(f"{filled}/{len(required)}").classes("text-sm text-grey")
+
+    @ui.refreshable
+    def indicator():
+        data = _collect_data(widgets)
+        required = [f for f in fields if f.required and is_field_visible(f, data)]
+        if not required:
+            return
+        missing = [f for f in required if not _field_is_filled(f, data, files)]
+        done = len(required) - len(missing)
+        ui.linear_progress(value=done / len(required), show_value=False).classes("w-full mb-1")
+        ui.label(t("required_progress", done=done, total=len(required))).classes("text-sm text-grey-8")
+        if missing:
+            names = ", ".join(t(f.label) if f.label else f.name for f in missing)
+            ui.label(f"{t('still_missing')}: {names}").classes("text-sm text-grey")
+
+    indicator()
+    return indicator.refresh
 
 
 def render_approval(

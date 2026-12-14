@@ -86,6 +86,15 @@ DEFAULT_TEMPLATES: dict[str, EmailTemplate] = {
         "by visiting the link below:</p>"
         "<p><a href=\"{{ token_url }}\">{{ token_url }}</a></p>",
     ),
+    "verification_code": _t(
+        "[{{ app_name }}] Your code: {{ code }}",
+        "<p>Hello,</p>"
+        "<p>The Laboratoire de Physique des Plasmas (LPP) asked you to fill in your details "
+        "for <strong>{{ workflow_label }}</strong>. To check that the link reached you, "
+        "enter this code on the page:</p>"
+        "<p style=\"font-size:24px;letter-spacing:4px\"><strong>{{ code }}</strong></p>"
+        "<p>It expires in {{ expiry_minutes }} minutes. If you didn't ask for it, ignore this mail.</p>",
+    ),
     "corrections_with_link": _t(
         "Corrections needed for your {{ workflow_label }} submission",
         "<p>Hello {{ recipient_name }},</p>"
@@ -200,6 +209,9 @@ EMAIL_EVENTS: list[EmailEvent] = [
     EmailEvent("token_link", "Workflow", "Complete your information",
                ["workflow_label", "token_url"],
                {"workflow_label": "Onboarding", "token_url": "http://x/workflow/token/abc"}),
+    EmailEvent("verification_code", "Workflow", "Verification code for the newcomer link",
+               ["workflow_label", "code", "expiry_minutes"],
+               {"workflow_label": "Onboarding", "code": "482913", "expiry_minutes": 15}),
     EmailEvent("corrections_with_link", "Workflow", "Corrections needed (with link)",
                ["workflow_label", "token_url"],
                {"workflow_label": "Onboarding", "token_url": "http://x/workflow/token/abc"}),
