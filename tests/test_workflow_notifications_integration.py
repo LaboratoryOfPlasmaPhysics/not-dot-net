@@ -1,3 +1,4 @@
+from tests.token_helpers import unlocked
 from not_dot_net.backend.permissions import SYSTEM_ACTOR
 import pytest
 import uuid
@@ -96,7 +97,7 @@ async def test_onboarding_submit_sends_target_token_link_email():
     to, subject, body = sent_emails[0]
     assert to == "newcomer-token@test.com"
     assert subject == "Please complete your information for Onboarding"
-    assert f"https://intranet.example.test/workflow/token/{req.token}" in body
+    assert f"https://intranet.example.test/workflow/token/{req.link_token}" in body
     assert "https://intranet.example.test//workflow" not in body
 
 
@@ -123,7 +124,7 @@ async def test_onboarding_request_corrections_sends_fresh_token_link_email():
             actor_id=None,
             action="submit",
             data={"first_name": "Marie", "last_name": "Curie"},
-            actor_token=req.token,
+            actor_token=await unlocked(req),
         )
 
     sent_emails = []
@@ -145,7 +146,7 @@ async def test_onboarding_request_corrections_sends_fresh_token_link_email():
     to, subject, body = sent_emails[0]
     assert to == "newcomer-corrections@test.com"
     assert subject == "Corrections needed for your Onboarding submission"
-    assert f"https://intranet.example.test/workflow/token/{req.token}" in body
+    assert f"https://intranet.example.test/workflow/token/{req.link_token}" in body
     assert "visit the link you received previously" not in body
 
 
@@ -192,7 +193,7 @@ async def test_onboarding_complete_notification_does_not_include_token_link(monk
             actor_id=None,
             action="submit",
             data={"first_name": "Marie", "last_name": "Curie"},
-            actor_token=req.token,
+            actor_token=await unlocked(req),
         )
         req = await submit_step(req.id, admin.id, "approve", data={}, actor_user=admin)
 
@@ -221,7 +222,7 @@ async def test_onboarding_complete_notification_does_not_include_token_link(monk
 
 @pytest.mark.asyncio
 async def test_send_token_link_body_has_token_url():
-    class Req: id = "r1"; target_email = "newcomer@lpp.fr"; token = "tok-1"
+    class Req: id = "r1"; target_email = "newcomer@lpp.fr"; token = "hash"; link_token = "tok-1"
     class Wf: label = "Onboarding"
     captured = {}
 

@@ -36,6 +36,8 @@ class WorkflowRequest(MappedAsDataclass, Base, kw_only=True):
     verification_code_hash: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
     code_expires_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
     code_attempts: Mapped[int] = mapped_column(default=0)
+    # When the email code was last entered for the current token (SR-1).
+    token_verified_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
 
 
 class WorkflowEvent(MappedAsDataclass, Base, kw_only=True):

@@ -14,6 +14,7 @@ from not_dot_net.backend.verification import (
 )
 from not_dot_net.backend.workflow_service import create_request, submit_step
 from tests.test_workflow_service import _create_user, _setup_roles
+from tests.token_helpers import unlocked
 
 
 async def _onboarding_at_admin_validation():
@@ -34,7 +35,7 @@ async def _onboarding_at_admin_validation():
     # initiation -> newcomer_info (mints token #1)
     req = await submit_step(req.id, creator.id, "submit", data={}, actor_user=creator)
     # newcomer_info -> admin_validation
-    plaintext_token_1 = req.token
+    plaintext_token_1 = await unlocked(req)
     await submit_step(
         req.id, actor_id=None, action="submit",
         data={"first_name": "Bob", "last_name": "Smith"},
@@ -58,7 +59,7 @@ async def test_request_corrections_invalidates_previous_verification_code():
         actor_user=creator,
     )
     assert req2.current_step == "newcomer_info"
-    assert req2.token  # plaintext returned to caller
+    assert req2.link_token  # plaintext returned to caller
 
     # The OLD code must no longer satisfy the verification check.
     assert not await has_valid_code(req_id), (

@@ -16,6 +16,7 @@ from not_dot_net.backend.db import session_scope
 from not_dot_net.backend.workflow_models import WorkflowEvent
 from not_dot_net.backend.workflow_service import create_request, save_draft, submit_step
 from tests.test_workflow_service import _create_user, _setup_roles
+from tests.token_helpers import unlocked
 
 
 async def _start_onboarding_to_newcomer():
@@ -30,11 +31,12 @@ async def _start_onboarding_to_newcomer():
     req = await submit_step(req.id, creator.id, "submit", data={}, actor_user=creator)
     assert req.current_step == "newcomer_info"
     assert req.token, "expected a target_person token after first submit"
-    return req, req.token
+    return req, req.link_token
 
 
 async def test_save_draft_does_not_persist_token_in_event_log():
-    req, token = await _start_onboarding_to_newcomer()
+    req, _link = await _start_onboarding_to_newcomer()
+    token = await unlocked(req)
     await save_draft(req.id, data={"phone": "+33 1 23 45"}, actor_token=token)
 
     async with session_scope() as session:
@@ -76,7 +78,8 @@ async def test_token_submission_attributed_to_target_in_audit():
 
     from not_dot_net.backend.audit import AuditEvent
 
-    req, token = await _start_onboarding_to_newcomer()
+    req, _link = await _start_onboarding_to_newcomer()
+    token = await unlocked(req)
     assert req.target_email, "onboarding should populate target_email"
 
     await submit_step(
@@ -104,7 +107,8 @@ async def test_token_cannot_inject_unknown_data_keys():
     decides whose tenure record is created on completion)."""
     from not_dot_net.backend.workflow_service import get_request_by_id
 
-    req, token = await _start_onboarding_to_newcomer()
+    req, _link = await _start_onboarding_to_newcomer()
+    token = await unlocked(req)
 
     await save_draft(
         req.id,

@@ -1,3 +1,4 @@
+from tests.token_helpers import unlocked
 import pytest
 import uuid
 from contextlib import asynccontextmanager
@@ -283,7 +284,7 @@ async def test_onboarding_completion_creates_tenure_for_target_email_user(monkey
         actor_id=None,
         action="submit",
         data={"first_name": "Marie", "last_name": "Curie"},
-        actor_token=req.token,
+        actor_token=await unlocked(req),
     )
     req = await submit_step(req.id, admin.id, "approve", data={}, actor_user=admin)
     req = await submit_step(
@@ -346,7 +347,7 @@ async def test_onboarding_completion_uses_returning_user_id_for_tenure_target(mo
         actor_id=None,
         action="submit",
         data={"first_name": "Ada", "last_name": "Lovelace"},
-        actor_token=req.token,
+        actor_token=await unlocked(req),
     )
     req = await submit_step(req.id, admin.id, "approve", data={}, actor_user=admin)
     req = await submit_step(
@@ -431,7 +432,7 @@ async def test_rejected_onboarding_does_not_create_a_tenure():
     req = await submit_step(req.id, initiator.id, "submit", data={}, actor_user=initiator)
     req = await submit_step(req.id, actor_id=None, action="submit",
                             data={"first_name": "No", "last_name": "Show"},
-                            actor_token=req.token)
+                            actor_token=await unlocked(req))
     req = await submit_step(req.id, admin.id, "reject", data={}, actor_user=admin)
 
     assert req.status == "rejected"
@@ -459,7 +460,7 @@ async def test_tenure_hook_follows_the_config_not_the_workflow_key(monkeypatch):
     req = await submit_step(req.id, initiator.id, "submit", data={}, actor_user=initiator)
     req = await submit_step(req.id, actor_id=None, action="submit",
                             data={"first_name": "Ada", "last_name": "Lovelace"},
-                            actor_token=req.token)
+                            actor_token=await unlocked(req))
     req = await submit_step(req.id, admin.id, "approve", data={}, actor_user=admin)
     req = await submit_step(
         req.id, admin.id, "complete",

@@ -1,3 +1,4 @@
+from tests.token_helpers import unlocked
 from not_dot_net.backend.permissions import SYSTEM_ACTOR
 import pytest
 import uuid
@@ -153,7 +154,7 @@ async def test_save_draft():
     req = await submit_step(req.id, user.id, "submit", data={}, actor_user=user)
     assert req.current_step == "newcomer_info"
     # Save partial data using the token
-    req = await save_draft(req.id, data={"phone": "+33 1 23 45"}, actor_token=req.token)
+    req = await save_draft(req.id, data={"phone": "+33 1 23 45"}, actor_token=await unlocked(req))
     assert req.data["phone"] == "+33 1 23 45"
     assert req.current_step == "newcomer_info"  # still same step
 
@@ -413,7 +414,7 @@ async def test_onboarding_v2_full_flow(monkeypatch):
     req = await submit_step(
         req.id, actor_id=None, action="submit",
         data={"first_name": "Marie", "last_name": "Curie", "phone": "+33 1 00 00"},
-        actor_token=req.token,
+        actor_token=await unlocked(req),
     )
     assert req.current_step == "admin_validation"
 
@@ -463,7 +464,7 @@ async def test_onboarding_v2_request_corrections():
     req = await submit_step(
         req.id, actor_id=None, action="submit",
         data={"first_name": "Jean", "last_name": "Dupont"},
-        actor_token=req.token,
+        actor_token=await unlocked(req),
     )
     assert req.current_step == "admin_validation"
 
@@ -489,7 +490,7 @@ async def test_onboarding_target_token_cannot_be_replayed_after_submit():
         actor=initiator,
     )
     req = await submit_step(req.id, initiator.id, "submit", data={}, actor_user=initiator)
-    target_token = req.token
+    target_token = await unlocked(req)
     assert target_token is not None
 
     req = await submit_step(
@@ -528,7 +529,7 @@ async def test_onboarding_target_token_is_bound_to_its_request():
     req_b = await submit_step(req_b.id, initiator.id, "submit", data={}, actor_user=initiator)
 
     with pytest.raises(PermissionError):
-        await save_draft(req_b.id, data={"phone": "wrong request"}, actor_token=req_a.token)
+        await save_draft(req_b.id, data={"phone": "wrong request"}, actor_token=req_a.link_token)
 
 
 async def test_onboarding_target_step_blocks_unrelated_user_without_token():
@@ -611,7 +612,7 @@ async def test_onboarding_completion_marks_encrypted_files_for_retention(monkeyp
         actor_id=None,
         action="submit",
         data={"first_name": "Marie", "last_name": "Curie"},
-        actor_token=req.token,
+        actor_token=await unlocked(req),
     )
     req = await submit_step(req.id, admin.id, "approve", data={}, actor_user=admin)
     

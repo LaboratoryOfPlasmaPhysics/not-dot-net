@@ -117,6 +117,7 @@ async def verify_code(request_id: uuid.UUID, code: str) -> bool:
             req.verification_code_hash = None
             req.code_expires_at = None
             req.code_attempts = 0
+            req.token_verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
             await session.commit()
             return True
 

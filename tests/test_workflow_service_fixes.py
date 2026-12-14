@@ -2,6 +2,7 @@
 cancel_request row lock + basic guards, save_draft token stability,
 resend_notification row lock, and validate_upload unit coverage."""
 
+from tests.token_helpers import unlocked
 from not_dot_net.backend.permissions import SYSTEM_ACTOR
 import uuid
 
@@ -85,12 +86,13 @@ async def test_cancel_request_clears_token():
 async def test_submit_step_save_draft_keeps_token():
     """Latent: the token-generate block ran for save_draft (next step == same
     target_person step), silently replacing the URL the target is using."""
-    req, token = await _start_onboarding_to_newcomer()
+    req, _link = await _start_onboarding_to_newcomer()
+    stored = req.token
     updated = await submit_step(
         req.id, actor_id=None, action="save_draft",
-        data={"phone": "+33 1 23 45"}, actor_token=token,
+        data={"phone": "+33 1 23 45"}, actor_token=await unlocked(req),
     )
-    assert updated.token == token
+    assert updated.token == stored
 
 
 # --- resend_notification: row lock ---

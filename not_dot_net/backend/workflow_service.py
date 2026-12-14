@@ -4,6 +4,8 @@ File uploads live in `workflow_uploads`, AD account creation in
 `workflow_ad_account`, and the config section in `workflow_config`.
 """
 
+import hashlib
+import hmac
 import logging
 import shutil
 import uuid
@@ -58,6 +60,61 @@ CREATE_WORKFLOWS = permission("create_workflows", "Create workflows", "Start new
 APPROVE_WORKFLOWS = permission("approve_workflows", "Approve workflows", "Act on role-assigned workflow steps")
 
 
+# The email code unlocks the link for as long as a login session lasts.
+_VERIFIED_SESSION = timedelta(hours=12)
+
+
+def hash_token(token: str) -> str:
+    """Only this is stored: a database or backup reader must not get working links (SR-6)."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _mint_token(req: WorkflowRequest, expiry_days: int) -> str:
+    """Give `req` a fresh link; return it in clear, which is never stored.
+
+    The clear link also rides on the instance as `link_token`, for the mail
+    sent after commit. A new link must be verified again: the code state resets.
+    """
+    link = str(uuid.uuid4())
+    req.token = hash_token(link)
+    req.token_expires_at = _utcnow() + timedelta(days=expiry_days)
+    req.verification_code_hash = None
+    req.code_expires_at = None
+    req.code_attempts = 0
+    req.token_verified_at = None
+    req.link_token = link
+    return link
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _check_token(req: WorkflowRequest, actor_token: str) -> None:
+    """The link must match and be live, and its email code must have been entered (SR-1)."""
+    if (req.token is None or not hmac.compare_digest(req.token, hash_token(actor_token))
+            or _token_is_expired(req.token_expires_at)):
+        raise PermissionError("Invalid or expired token")
+    if not _verified_recently(req):
+        raise PermissionError("Enter the code sent by email first")
+
+
+def _verified_recently(req: WorkflowRequest) -> bool:
+    return req.token_verified_at is not None and _utcnow() < req.token_verified_at + _VERIFIED_SESSION
+
+
+async def token_session_is_verified(request_id: uuid.UUID, token: str) -> bool:
+    async with session_scope() as session:
+        req = await session.get(WorkflowRequest, request_id)
+    if req is None:
+        return False
+    try:
+        _check_token(req, token)
+    except PermissionError:
+        return False
+    return True
+
+
 def _token_is_expired(expires_at: datetime | None) -> bool:
     if expires_at is None:
         return True
@@ -70,7 +127,8 @@ def _token_is_expired(expires_at: datetime | None) -> bool:
 async def _send_token_link(req, wf):
     """Send the token link email directly to the target person."""
 
-    if not req.target_email or not req.token:
+    link = getattr(req, "link_token", None)
+    if not req.target_email or not link:
         return
     org_cfg = await org_config.get()
     base_url = org_cfg.base_url.rstrip("/")
@@ -80,7 +138,7 @@ async def _send_token_link(req, wf):
         "app_url": f"{base_url}/",
         "recipient_name": req.target_email.split("@")[0],
         "workflow_label": wf.label,
-        "token_url": f"{base_url}/workflow/token/{req.token}",
+        "token_url": f"{base_url}/workflow/token/{link}",
     }
     subject, body = await render_email("token_link", ctx)
     await mail.send_mail(req.target_email, subject, body)
@@ -324,8 +382,7 @@ async def submit_step(
 
         # Authorization
         if actor_token is not None:
-            if req.token != actor_token or _token_is_expired(req.token_expires_at):
-                raise PermissionError("Invalid or expired token")
+            _check_token(req, actor_token)
         elif actor_user is not None:
             if not await can_user_act(actor_user, req, wf):
                 raise PermissionError("User cannot act on this step")
@@ -403,14 +460,7 @@ async def submit_step(
                     next_step_config = s
                     break
             if next_step_config and next_step_config.assignee == "target_person":
-                req.token = str(uuid.uuid4())
-                cfg = await workflows_config.get()
-                req.token_expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=cfg.token_expiry_days)
-                # Reset verification code state — old code must not be reusable
-                # against the freshly minted token URL.
-                req.verification_code_hash = None
-                req.code_expires_at = None
-                req.code_attempts = 0
+                _mint_token(req, (await workflows_config.get()).token_expiry_days)
 
         await session.commit()
         # No post-commit session.refresh(req): the transition is already durable and
@@ -640,8 +690,7 @@ async def save_draft(
 
         # Authorization
         if actor_token is not None:
-            if req.token != actor_token or _token_is_expired(req.token_expires_at):
-                raise PermissionError("Invalid or expired token")
+            _check_token(req, actor_token)
         elif actor_user is not None:
             if not await can_user_act(actor_user, req, wf):
                 raise PermissionError("User cannot act on this step")
@@ -706,7 +755,7 @@ async def get_request_by_token(token: str) -> WorkflowRequest | None:
     async with session_scope() as session:
         result = await session.execute(
             select(WorkflowRequest).where(
-                WorkflowRequest.token == token,
+                WorkflowRequest.token == hash_token(token),
                 WorkflowRequest.status == RequestStatus.IN_PROGRESS,
                 WorkflowRequest.token_expires_at > datetime.now(timezone.utc).replace(tzinfo=None),
             )
@@ -909,13 +958,7 @@ async def resend_notification(
         if not await can_resend_notification(actor_user):
             raise PermissionError("Insufficient permissions to resend notification")
 
-        req.token = str(uuid.uuid4())
-        cfg = await workflows_config.get()
-        req.token_expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=cfg.token_expiry_days)
-
-        req.verification_code_hash = None
-        req.code_expires_at = None
-        req.code_attempts = 0
+        _mint_token(req, (await workflows_config.get()).token_expiry_days)
 
         await session.commit()
         await session.refresh(req)

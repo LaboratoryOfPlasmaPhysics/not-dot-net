@@ -1,7 +1,9 @@
 """Reproducer: token page must route FieldRef-encrypted file uploads through store_encrypted."""
 import uuid
+from tests.token_helpers import accept_any_code
 from datetime import datetime, timedelta, timezone
 
+from not_dot_net.backend.workflow_service import hash_token
 from nicegui import ui
 from nicegui.testing import User
 from sqlalchemy import select
@@ -57,7 +59,7 @@ async def test_fieldref_encrypted_file_stored_encrypted(user: User, monkeypatch)
     req_id: uuid.UUID | None = None
     async with session_scope() as s:
         row = WorkflowRequest(type="doc_wf", current_step="docs",
-                               token=tok, token_expires_at=expiry)
+                               token=hash_token(tok), token_expires_at=expiry)
         s.add(row)
         await s.commit()
         await s.refresh(row)
@@ -72,7 +74,7 @@ async def test_fieldref_encrypted_file_stored_encrypted(user: User, monkeypatch)
 
     monkeypatch.setattr(wt_mod, "is_locked_out", _false)
     monkeypatch.setattr(wt_mod, "has_valid_code", _true)
-    monkeypatch.setattr(wt_mod, "verify_code", _true)
+    monkeypatch.setattr(wt_mod, "verify_code", accept_any_code)
     monkeypatch.setattr(wt_mod, "send_mail", _true)
     monkeypatch.setattr(step_uploads_mod, "validate_upload", lambda *a, **kw: None)
 
@@ -152,7 +154,7 @@ async def test_stale_tab_cannot_upload_after_token_cleared(user: User, monkeypat
     expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1)
     async with session_scope() as s:
         row = WorkflowRequest(type="doc_wf", current_step="docs",
-                              token=tok, token_expires_at=expiry)
+                              token=hash_token(tok), token_expires_at=expiry)
         s.add(row)
         await s.commit()
         await s.refresh(row)
@@ -166,7 +168,7 @@ async def test_stale_tab_cannot_upload_after_token_cleared(user: User, monkeypat
 
     monkeypatch.setattr(wt_mod, "is_locked_out", _false)
     monkeypatch.setattr(wt_mod, "has_valid_code", _true)
-    monkeypatch.setattr(wt_mod, "verify_code", _true)
+    monkeypatch.setattr(wt_mod, "verify_code", accept_any_code)
     monkeypatch.setattr(wt_mod, "send_mail", _true)
     monkeypatch.setattr(step_uploads_mod, "validate_upload", lambda *a, **kw: None)
 

@@ -22,7 +22,7 @@ def _template_for(request, event: str, email: str) -> str:
     """The target person gets their token link whenever one is live — the token
     exists only while their step is current, whatever event moved it there.
     Nobody else ever gets the token."""
-    if not (request.token and _is_target_person(request, email)):
+    if not (getattr(request, "link_token", None) and _is_target_person(request, email)):
         return event
     return "corrections_with_link" if event == "request_corrections" else "token_link"
 
@@ -116,7 +116,7 @@ async def notify(
             template_key = _template_for(request, event, email)
             ctx = {**base_ctx, "recipient_name": _display_from_email(email)}
             if template_key != event:
-                ctx["token_url"] = f"{base_url}/workflow/token/{request.token}"
+                ctx["token_url"] = f"{base_url}/workflow/token/{request.link_token}"
             subject, body = await render_email(template_key, ctx)
             await send_mail(email, subject, body)
             all_sent.append(email)

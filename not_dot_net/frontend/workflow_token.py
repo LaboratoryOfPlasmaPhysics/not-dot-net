@@ -14,6 +14,7 @@ from not_dot_net.backend.workflow_service import (
     get_request_by_token,
     save_draft,
     submit_step,
+    token_session_is_verified,
 )
 from not_dot_net.backend.workflow_engine import get_current_step_config
 from not_dot_net.backend.mail import send_mail
@@ -142,7 +143,7 @@ def setup():
                 resolved = await resolve_step_fields(step)
 
                 async def token_still_valid() -> bool:
-                    return await get_request_by_token(token) is not None
+                    return await token_session_is_verified(request.id, token)
 
                 uploaded_files, handle_file_upload = await make_upload_handler(
                     request.id, step,

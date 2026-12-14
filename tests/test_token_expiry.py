@@ -47,7 +47,7 @@ async def test_valid_token_found():
     req = await submit_step(req.id, user.id, "submit", data={}, actor_user=user)
     assert req.token is not None
 
-    found = await get_request_by_token(req.token)
+    found = await get_request_by_token(req.link_token)
     assert found is not None
     assert found.id == req.id
 
@@ -71,7 +71,7 @@ async def test_expired_token_not_found():
         db_req.token_expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
         await session.commit()
 
-    found = await get_request_by_token(req.token)
+    found = await get_request_by_token(req.link_token)
     assert found is None
 
 

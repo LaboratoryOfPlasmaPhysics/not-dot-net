@@ -1,5 +1,6 @@
 """End-to-end test for the 4-step onboarding workflow with encrypted files."""
 
+from tests.token_helpers import unlocked
 import pytest
 import uuid
 from contextlib import asynccontextmanager
@@ -66,7 +67,7 @@ async def test_full_onboarding_with_encrypted_files(monkeypatch):
     req = await submit_step(req.id, initiator.id, "submit", data={}, actor_user=initiator)
     assert req.current_step == "newcomer_info"
     assert req.token is not None
-    found_by_token = await get_request_by_token(req.token)
+    found_by_token = await get_request_by_token(req.link_token)
     assert found_by_token is not None
     assert found_by_token.id == req.id
 
@@ -93,7 +94,7 @@ async def test_full_onboarding_with_encrypted_files(monkeypatch):
     req = await submit_step(
         req.id, actor_id=None, action="submit",
         data={"first_name": "Marie", "last_name": "Curie", "phone": "+33 1 00 00"},
-        actor_token=req.token,
+        actor_token=await unlocked(req),
     )
     assert req.current_step == "admin_validation"
 
@@ -162,7 +163,7 @@ async def test_request_corrections_regenerates_token(monkeypatch):
     req = await submit_step(
         req.id, actor_id=None, action="submit",
         data={"first_name": "Jean", "last_name": "Dupont"},
-        actor_token=req.token,
+        actor_token=await unlocked(req),
     )
     assert req.current_step == "admin_validation"
 
@@ -194,7 +195,7 @@ async def test_save_draft_preserves_data(monkeypatch):
     )
     req = await submit_step(req.id, initiator.id, "submit", data={}, actor_user=initiator)
 
-    req = await save_draft(req.id, data={"first_name": "Partial"}, actor_token=req.token)
+    req = await save_draft(req.id, data={"first_name": "Partial"}, actor_token=await unlocked(req))
     assert req.data["first_name"] == "Partial"
     assert req.current_step == "newcomer_info"
 

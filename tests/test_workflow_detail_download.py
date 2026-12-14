@@ -6,6 +6,7 @@ mismatch, …) the click must surface an error instead of silently doing
 nothing (the production symptom: a dead button, error only in pod logs).
 """
 
+from tests.token_helpers import unlocked
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -72,7 +73,7 @@ async def _onboarding_request_with_encrypted_file(admin, submit_newcomer_step=Tr
         req = await submit_step(
             req.id, actor_id=None, action="submit",
             data={"first_name": "Marie", "last_name": "Curie"},
-            actor_token=req.token,
+            actor_token=await unlocked(req),
         )
         assert req.current_step == "admin_validation"
     return req, enc_file

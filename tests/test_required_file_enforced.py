@@ -6,6 +6,8 @@ whose required document uploads were never provided. Result: the request
 advanced with zero WorkflowFile rows, and reviewers saw no documents at all.
 """
 import uuid
+from tests.token_helpers import accept_any_code
+from not_dot_net.backend.workflow_service import hash_token
 from datetime import datetime, timedelta, timezone
 
 from nicegui.testing import User
@@ -37,7 +39,7 @@ async def test_required_file_blocks_submit_when_missing(user: User, monkeypatch)
     expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1)
     async with session_scope() as s:
         row = WorkflowRequest(type="doc_wf", current_step="docs",
-                              token=tok, token_expires_at=expiry)
+                              token=hash_token(tok), token_expires_at=expiry)
         s.add(row)
         await s.commit()
         await s.refresh(row)
@@ -51,7 +53,7 @@ async def test_required_file_blocks_submit_when_missing(user: User, monkeypatch)
 
     monkeypatch.setattr(wt_mod, "is_locked_out", _false)
     monkeypatch.setattr(wt_mod, "has_valid_code", _true)
-    monkeypatch.setattr(wt_mod, "verify_code", _true)
+    monkeypatch.setattr(wt_mod, "verify_code", accept_any_code)
 
     await user.open(f"/workflow/token/{tok}")
     user.find("Verify").click()

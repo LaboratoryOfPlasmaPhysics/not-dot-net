@@ -41,6 +41,7 @@ class FakeRequest:
         self.created_by = kwargs.get("created_by", uuid.uuid4())
         self.target_email = kwargs.get("target_email", "target@test.com")
         self.token = kwargs.get("token", None)
+        self.link_token = self.token
 
 
 class FakeUser:
