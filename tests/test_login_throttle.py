@@ -205,12 +205,38 @@ async def test_the_login_page_names_an_ad_outage(user):
     await user.should_see(t("directory_unavailable"))
 
 
-def test_a_guesser_cannot_lock_the_owner_out_of_their_usual_address():
-    """The account budget is a lockout anyone can trigger by naming the account;
-    an address the owner recently logged in from keeps its own, per-address limit."""
+def test_a_known_device_skips_the_account_budget():
+    """The account budget is a lockout anyone can trip by naming the account;
+    the owner's browser carries a signed device cookie that skips it."""
     from not_dot_net.backend.auth.login_throttle import MAX_ACCOUNT_FAILURES
-    record_success("alice", "10.5.0.1")
     for n in range(MAX_ACCOUNT_FAILURES):
         record_failure("alice", f"10.6.0.{n}")
     assert retry_after_seconds("alice", "10.9.9.9") > 0
-    assert retry_after_seconds("alice", "10.5.0.1") == 0
+    assert retry_after_seconds("alice", "10.9.9.9", known_device=True) == 0
+
+
+async def test_login_sets_a_device_cookie_only_the_server_can_make(user):
+    """The exemption must rest on something a guesser can't forge: an address
+    is client data in the cluster, a signed cookie is not."""
+    from not_dot_net.backend.auth.login_throttle import MAX_ACCOUNT_FAILURES
+    from tests.test_auth_endpoints import _create_user_via_manager
+    await _create_user_via_manager("owner@test.com", "Password1!")
+
+    ok = await user.http_client.post(
+        "/auth/login", data={"username": "owner@test.com", "password": "Password1!"}, follow_redirects=False,
+    )
+    device = ok.cookies.get("ndn_device")
+    assert device
+
+    for n in range(MAX_ACCOUNT_FAILURES):
+        record_failure("owner@test.com", f"10.7.0.{n}")
+    user.http_client.cookies.clear()
+
+    async def attempt(cookie):
+        return await user.http_client.post(
+            "/auth/login", data={"username": "owner@test.com", "password": "Password1!"},
+            cookies={"ndn_device": cookie}, follow_redirects=False,
+        )
+
+    assert (await attempt("forged")).headers["location"] == "/login?error=throttled"
+    assert (await attempt(device)).headers["location"] == "/"

@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import logging
 from html import escape as html_escape
 from typing import Optional
@@ -74,7 +75,7 @@ async def handle_login(
     # Refuse before touching AD: the LDAP fallback binds with whatever arrives,
     # so unthrottled attempts can trip AD-side lockouts on named accounts.
     ip = request_ip(request) or ""
-    if login_throttle.retry_after_seconds(username, ip):
+    if login_throttle.retry_after_seconds(username, ip, known_device=_is_known_device(request, username)):
         logger.warning("Throttled login attempt for '%s' from %s", username, ip or "unknown")
         return RedirectResponse("/login?error=throttled", status_code=303)
 
@@ -115,9 +116,29 @@ async def handle_login(
     cookie_response = await cookie_transport.get_login_response(token)
     for header_value in cookie_response.headers.getlist("set-cookie"):
         response.headers.append("set-cookie", header_value)
+    response.set_cookie(
+        DEVICE_COOKIE, _device_signature(username), max_age=DEVICE_COOKIE_MAX_AGE,
+        httponly=True, secure=cookie_transport.cookie_secure, samesite="lax",
+    )
 
     await user_manager.on_after_login(user, request)
     return response
+
+
+# Marks a browser that logged in to an account, so a guesser naming that account
+# can't lock its owner out (see login_throttle). Not a session: survives logout.
+DEVICE_COOKIE = "ndn_device"
+DEVICE_COOKIE_MAX_AGE = 30 * 24 * 3600
+
+
+def _device_signature(username: str) -> str:
+    from not_dot_net.backend import users
+    key = users._secrets.jwt_secret.encode()
+    return hmac.new(key, b"device:" + username.strip().lower().encode(), "sha256").hexdigest()
+
+
+def _is_known_device(request: Request, username: str) -> bool:
+    return hmac.compare_digest(request.cookies.get(DEVICE_COOKIE, ""), _device_signature(username))
 
 
 async def _audit_failed_superuser_login(username: str, request: Request) -> None:

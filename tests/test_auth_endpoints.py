@@ -40,6 +40,7 @@ class _FakeRequest:
         self._form_data = form_data
         self.client = SimpleNamespace(host=client_host) if client_host else None
         self.headers = Headers(headers or {})
+        self.cookies = {}
 
     async def form(self):
         return self._form_data
