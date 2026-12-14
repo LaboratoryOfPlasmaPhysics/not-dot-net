@@ -195,15 +195,24 @@ async def _update_user(user_id, updates: dict, *, actor):
                 )
 
 
+class PersonHasHistory(ValueError):
+    """Refused delete: the person has tenures. Deactivate them instead."""
+
+
 async def _delete_user(user_id, actor=None):
     """Delete a user via UserManager (respects FastAPI-Users hooks).
 
-    Audited before the delete: this cascades tenures, bookings and availability
-    windows and SET NULLs the user out of workflow history, so afterwards there
-    is nothing left to describe who was removed.
+    Refused while the person has tenures (headcounts are built from them; the
+    database enforces it too). The delete cascades bookings and availability
+    windows and SET NULLs the user out of workflow history, so the audit row is
+    all that's left to describe who was removed.
     """
+    from not_dot_net.backend.tenure_service import UserTenure
+
     await check_permission(actor, MANAGE_USERS)
     async with session_scope() as session:
+        if await session.scalar(select(UserTenure.id).where(UserTenure.user_id == user_id).limit(1)):
+            raise PersonHasHistory(user_id)
         async with asynccontextmanager(get_user_db)(session) as user_db:
             async with asynccontextmanager(get_user_manager)(user_db) as manager:
                 user = await manager.get(user_id)
@@ -424,6 +433,10 @@ async def _render_detail(container, person: User, current_user: User, state: dic
                             await _delete_user(person.id, actor=current_user)
                         except PermissionError:
                             ui.notify(t("access_denied"), color="negative")
+                            return
+                        except PersonHasHistory:
+                            ui.notify(t("delete_refused_history", name=display),
+                                      color="warning", multi_line=True)
                             return
                         ui.notify(t("deleted", name=display), color="positive")
                         container.parent_slot.parent.set_visibility(False)

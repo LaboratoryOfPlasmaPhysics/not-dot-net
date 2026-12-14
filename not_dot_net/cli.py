@@ -220,6 +220,10 @@ async def _drop_single_user(query: str):
             print(f"Refusing to delete super-user '{user.email}'.")
             raise SystemExit(1)
         email, name = user.email, user.full_name or "-"
+        if await _has_history(session, user):
+            print(f"Refusing to delete '{email}': they have employment history. "
+                  "Deactivate them instead, or delete their tenures first.")
+            raise SystemExit(1)
         await session.delete(user)
         await session.commit()
         print(f"Deleted '{email}' ({name}).")
@@ -227,28 +231,45 @@ async def _drop_single_user(query: str):
 
 @app.command
 def drop_users():
-    """Delete every non-super-user from the database."""
+    """Delete every non-super-user without employment history."""
     asyncio.run(_drop_users())
 
 
 async def _drop_users():
-    from not_dot_net.backend.db import init_db, session_scope, User
-    from sqlalchemy import select, delete
+    from not_dot_net.backend.db import init_db, session_scope
 
     database_url = os.environ.get("DATABASE_URL", "sqlite+aiosqlite:///./dev.db")
     init_db(database_url)
 
     async with session_scope() as session:
-        result = await session.execute(select(User).where(User.is_superuser.is_(False)))
-        victims = result.scalars().all()
-        if not victims:
-            print("No non-super-users to delete.")
-            return
-        for u in victims:
-            print(f"  deleting {u.email} ({u.full_name or '-'}, role={u.role or '(none)'})")
-        await session.execute(delete(User).where(User.is_superuser.is_(False)))
+        deleted, kept = await _delete_users_without_history(session)
         await session.commit()
-        print(f"Deleted {len(victims)} user(s).")
+    for u in deleted:
+        print(f"  deleted {u.email} ({u.full_name or '-'}, role={u.role or '(none)'})")
+    for u in kept:
+        print(f"  kept {u.email}: has employment history")
+    print(f"Deleted {len(deleted)} user(s), kept {len(kept)} with history.")
+
+
+async def _has_history(session, user) -> bool:
+    from not_dot_net.backend.tenure_service import UserTenure
+    from sqlalchemy import select
+
+    return await session.scalar(select(UserTenure.id).where(UserTenure.user_id == user.id).limit(1)) is not None
+
+
+async def _delete_users_without_history(session):
+    """Delete every non-superuser who has no tenure; return (deleted, kept)."""
+    from not_dot_net.backend.db import User
+    from not_dot_net.backend.tenure_service import UserTenure
+    from sqlalchemy import select
+
+    victims = (await session.scalars(select(User).where(User.is_superuser.is_(False)))).all()
+    with_history = set((await session.scalars(select(UserTenure.user_id).distinct())).all())
+    deleted = [u for u in victims if u.id not in with_history]
+    for u in deleted:
+        await session.delete(u)
+    return deleted, [u for u in victims if u.id in with_history]
 
 
 @app.command
