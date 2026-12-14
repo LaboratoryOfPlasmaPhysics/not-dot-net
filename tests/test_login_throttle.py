@@ -169,7 +169,7 @@ def test_a_success_does_not_refill_the_account_budget():
     for n in range(MAX_ACCOUNT_FAILURES):
         record_failure("alice", f"10.2.0.{n}")
         record_success("alice", "10.3.0.1")
-    assert retry_after_seconds("alice", "10.3.0.1") > 0
+    assert retry_after_seconds("alice", "10.9.9.9") > 0
 
 
 def test_failures_far_apart_never_add_up(monkeypatch):
@@ -203,3 +203,14 @@ async def test_the_login_page_names_an_ad_outage(user):
     from not_dot_net.frontend.i18n import t
     await user.open("/login?error=unavailable")
     await user.should_see(t("directory_unavailable"))
+
+
+def test_a_guesser_cannot_lock_the_owner_out_of_their_usual_address():
+    """The account budget is a lockout anyone can trigger by naming the account;
+    an address the owner recently logged in from keeps its own, per-address limit."""
+    from not_dot_net.backend.auth.login_throttle import MAX_ACCOUNT_FAILURES
+    record_success("alice", "10.5.0.1")
+    for n in range(MAX_ACCOUNT_FAILURES):
+        record_failure("alice", f"10.6.0.{n}")
+    assert retry_after_seconds("alice", "10.9.9.9") > 0
+    assert retry_after_seconds("alice", "10.5.0.1") == 0

@@ -35,13 +35,10 @@ async def send_pending_digests(today: date | None = None) -> int:
 
 
 async def run_pending_digest_job() -> None:
-    """APScheduler entrypoint."""
-    try:
-        queued = await send_pending_digests()
-        if queued:
-            logger.info("Queued %d pending-request digest(s)", queued)
-    except Exception:
-        logger.exception("Pending-request digest job failed")
+    """APScheduler entrypoint; failures reach scheduled_jobs."""
+    queued = await send_pending_digests()
+    if queued:
+        logger.info("Queued %d pending-request digest(s)", queued)
 
 
 async def _active_users() -> list[User]:

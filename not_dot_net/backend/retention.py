@@ -29,7 +29,9 @@ _CONTENT_GONE = ("encrypted", "purged", "")
 
 
 async def run_retention_purge_job() -> None:
-    """APScheduler entrypoint."""
+    """APScheduler entrypoint. Every step runs even if one fails; any failure
+    is then raised so scheduled_jobs records the run as failed."""
+    failed = []
     for name, step in (
         ("abandoned requests cancelled", cancel_abandoned_requests),
         ("encrypted files purged", encrypted_storage.delete_expired),
@@ -41,6 +43,9 @@ async def run_retention_purge_job() -> None:
                 logger.info("Retention: %d %s", count, name)
         except Exception:
             logger.exception("Retention step failed: %s", name)
+            failed.append(name)
+    if failed:
+        raise RuntimeError(f"retention steps failed: {', '.join(failed)}")
 
 
 async def purge_expired_plain_uploads() -> int:

@@ -2,8 +2,8 @@
 
 import time
 
-from pydantic import BaseModel
-from sqlalchemy import JSON, String
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import JSON, String, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, MappedAsDataclass, mapped_column
 
@@ -107,3 +107,20 @@ def section[T: BaseModel](prefix: str, schema: type[T], label: str = "") -> Conf
 
 def get_registry() -> dict[str, ConfigSection]:
     return _registry
+
+
+async def broken_sections() -> list[ConfigSection]:
+    """Sections whose stored value no longer fits the schema (OPS-13): a deploy
+    that tightens a schema starts fine, then every page reading it raises."""
+    # Reads the rows directly: going through get() would fill the cache as a side effect.
+    async with session_scope() as session:
+        stored = {row.key: row.value for row in (await session.scalars(select(AppSetting))).all()}
+    return [s for prefix, s in _registry.items() if prefix in stored and not _fits(s, stored[prefix])]
+
+
+def _fits(s: "ConfigSection", raw) -> bool:
+    try:
+        s.schema.model_validate(raw)
+    except ValidationError:
+        return False
+    return True

@@ -6,7 +6,10 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 from sqlalchemy import ForeignKey, LargeBinary, String, func, select
 from sqlalchemy.orm import Mapped, MappedAsDataclass, mapped_column
 
@@ -62,6 +65,43 @@ def _get_master_key() -> bytes:
     if len(key_bytes) < 32:
         key_bytes = key_bytes.ljust(32, b"\x00")
     return key_bytes[:32]
+
+
+async def check_master_key(database_url: str) -> None:
+    """Refuse a file_encryption_key that can't open the stored files (OPS-5).
+
+    Unwraps the oldest and newest file's own key, reading no document. With
+    nothing stored there is nothing to lose, so any key passes. Own engine:
+    this runs before the server's event loop, like the migrations.
+    """
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as conn:
+            oldest = await conn.scalar(_one_wrapped_key(EncryptedFile.uploaded_at.asc()))
+            newest = await conn.scalar(_one_wrapped_key(EncryptedFile.uploaded_at.desc()))
+    finally:
+        await engine.dispose()
+    stored = [wrapped for wrapped in (oldest, newest) if wrapped is not None]
+    if not stored:
+        return
+    master_key = _get_master_key()
+    if not all(_unwraps(wrapped, master_key) for wrapped in stored):
+        raise RuntimeError(
+            "file_encryption_key in the secrets file does not open the stored encrypted files: "
+            "restore the secrets file that encrypted them (see docs/backup.md)"
+        )
+
+
+def _one_wrapped_key(order):
+    return select(EncryptedFile.wrapped_dek).order_by(order).limit(1)
+
+
+def _unwraps(wrapped_dek: bytes, master_key: bytes) -> bool:
+    try:
+        AESGCM(master_key).decrypt(wrapped_dek[:12], wrapped_dek[12:], None)
+    except InvalidTag:
+        return False
+    return True
 
 
 def _encrypt_file(data: bytes, master_key: bytes) -> tuple[bytes, bytes, bytes]:

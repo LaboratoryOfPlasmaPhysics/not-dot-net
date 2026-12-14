@@ -15,6 +15,7 @@ import not_dot_net.backend.ad_account_config  # noqa: F401 — register AdAccoun
 import not_dot_net.backend.workflow_effects  # noqa: F401 — register effect handlers
 from not_dot_net.frontend.login import setup as setup_login, login_router
 from not_dot_net.frontend.directory import directory_router
+from not_dot_net.backend.scheduled_jobs import add_scheduled_jobs
 from not_dot_net.frontend.health import health_router
 from not_dot_net.frontend.floorplan import floorplan_router
 from not_dot_net.frontend.shell import setup as setup_shell
@@ -46,40 +47,6 @@ def _lock_socketio_cors():
     # NEVER []: engineio treats [] as "skip origin validation entirely".
     core.sio.eio.cors_allowed_origins = allowed or None
     logger.info("Socket.IO CORS locked to: %s", allowed or "(same-origin only)")
-
-
-def add_scheduled_jobs(scheduler) -> None:
-    """Register daily maintenance jobs.
-
-    Cron triggers, not intervals: an interval's clock resets on every pod
-    restart, so a daily-restarted deployment would never run the jobs.
-    """
-    from apscheduler.triggers.cron import CronTrigger
-    from not_dot_net.backend.booking_service import run_booking_reminder_job
-    from not_dot_net.backend.retention import run_retention_purge_job
-    from not_dot_net.backend.workflow_digest import run_pending_digest_job
-
-    scheduler.add_job(
-        run_booking_reminder_job,
-        CronTrigger(hour=8, minute=0),
-        id="booking_end_reminders",
-        max_instances=1,
-        coalesce=True,
-    )
-    scheduler.add_job(
-        run_pending_digest_job,
-        CronTrigger(hour=8, minute=15),
-        id="pending_request_digest",
-        max_instances=1,
-        coalesce=True,
-    )
-    scheduler.add_job(
-        run_retention_purge_job,
-        CronTrigger(hour=3, minute=30),
-        id="retention_purge",
-        max_instances=1,
-        coalesce=True,
-    )
 
 
 def create_app(
@@ -116,6 +83,7 @@ def create_app(
         # Runs before the event loop starts, so asyncio.run is safe here.
         asyncio.run(bootstrap_schema(database_url))
         logger.info("Migrations complete")
+        _refuse_a_key_that_opens_no_file(database_url)
         _lock_socketio_cors()
 
     _outbox_task: dict[str, asyncio.Task | None] = {"task": None}
@@ -152,6 +120,7 @@ def create_app(
         if not dev_mode:
             from not_dot_net.frontend.setup_wizard import announce_setup_link
             await announce_setup_link()
+            await _log_broken_settings()
         logger.info("Startup complete")
 
     async def shutdown():
@@ -218,6 +187,23 @@ async def upload_ceiling_bytes() -> int:
                      (await files_config.get()).profile_photo_max_size_mb,
                      FLOORPLAN_MAX_UPLOAD_MB)
     return (largest_mb + 1) * 1024 * 1024
+
+
+async def _log_broken_settings() -> None:
+    """Operations shows these too; the log says so the moment a deploy breaks one (OPS-13)."""
+    from not_dot_net.backend.app_config import broken_sections
+    for section in await broken_sections():
+        logger.error("Stored settings %r no longer fit their schema: pages reading them will fail", section.prefix)
+
+
+def _refuse_a_key_that_opens_no_file(database_url: str) -> None:
+    """Starting with the wrong key would encrypt new uploads under a second one."""
+    from not_dot_net.backend.encrypted_storage import check_master_key
+    try:
+        asyncio.run(check_master_key(database_url))
+    except RuntimeError as exc:
+        logger.error("%s", exc)
+        raise SystemExit(1) from exc
 
 
 def refuse_dev_mode_on_network(host: str) -> None:

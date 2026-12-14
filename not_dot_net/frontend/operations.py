@@ -32,6 +32,8 @@ def render():
 
 async def _draw(status: OperationsStatus) -> None:
     _summary(status)
+    _broken_settings(status.broken_settings)
+    _failing_jobs(status.failing_jobs)
     _warnings(status.warnings)
     await _failed_effects(status)
     _mail(status)
@@ -49,6 +51,20 @@ def _summary(status: OperationsStatus) -> None:
 
 # Where each warning gets fixed.
 _WARNING_TAB = {"ops_warn_no_user_ou": "ad_accounts"}
+
+
+def _broken_settings(labels: list[str]) -> None:
+    for label in labels:
+        with ui.row().classes("items-center gap-2 text-negative"):
+            ui.icon("error")
+            ui.label(t("ops_warn_bad_setting", section=label))
+
+
+def _failing_jobs(job_ids: list[str]) -> None:
+    for job_id in job_ids:
+        with ui.row().classes("items-center gap-2 text-negative"):
+            ui.icon("schedule")
+            ui.label(t("ops_warn_job", job=t(f"job_{job_id}")))
 
 
 def _warnings(warnings: list[str]) -> None:

@@ -656,10 +656,7 @@ async def send_booking_end_reminders(today: date | None = None) -> int:
 
 
 async def run_booking_reminder_job() -> None:
-    """APScheduler entrypoint for booking reminder emails."""
-    try:
-        queued = await send_booking_end_reminders()
-        if queued:
-            logger.info("Queued %d booking reminder email(s)", queued)
-    except Exception:
-        logger.exception("Booking reminder job failed")
+    """APScheduler entrypoint for booking reminder emails; failures reach scheduled_jobs."""
+    queued = await send_booking_end_reminders()
+    if queued:
+        logger.info("Queued %d booking reminder email(s)", queued)

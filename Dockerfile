@@ -9,6 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH=/opt/venv/bin:$PATH \
     NICEGUI_STORAGE_PATH=/data/.nicegui
 
+# Lab time for "today" and the cron jobs (OPS-11); stored timestamps stay UTC.
+ENV TZ=Europe/Paris
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq5 \
     && rm -rf /var/lib/apt/lists/*

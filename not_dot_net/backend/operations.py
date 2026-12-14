@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 
 from not_dot_net.backend.ad_account_config import ad_account_config
+from not_dot_net.backend.app_config import broken_sections
+from not_dot_net.backend.scheduled_jobs import jobs_needing_attention
 from not_dot_net.backend.audit import AuditEvent
 from not_dot_net.backend.db import session_scope
 from not_dot_net.backend.effect_retry import FailedEffect, pending_effects
@@ -23,20 +25,26 @@ class OperationsStatus:
     stuck_mails: int = 0
     last_ad_sync: AuditEvent | None = None
     warnings: list[str] = field(default_factory=list)  # i18n keys
+    broken_settings: list[str] = field(default_factory=list)  # section labels
+    failing_jobs: list[str] = field(default_factory=list)  # scheduled job ids
 
     @property
     def problems(self) -> int:
-        return len(self.failed_effects) + self.failed_mails + self.stuck_mails + len(self.warnings)
+        return (len(self.failed_effects) + self.failed_mails + self.stuck_mails
+                + len(self.warnings) + len(self.broken_settings) + len(self.failing_jobs))
 
 
 async def operations_status(*, app_dev_mode: bool) -> OperationsStatus:
     failed_mails, stuck_mails = await _mail_counts()
+    broken = await broken_sections()
     return OperationsStatus(
         failed_effects=await pending_effects(),
         failed_mails=failed_mails,
         stuck_mails=stuck_mails,
         last_ad_sync=await _last_ad_sync(),
-        warnings=await _config_warnings(app_dev_mode),
+        warnings=await _config_warnings(app_dev_mode, {s.prefix for s in broken}),
+        broken_settings=[s.label for s in broken],
+        failing_jobs=await jobs_needing_attention(),
     )
 
 
@@ -61,10 +69,11 @@ async def _last_ad_sync() -> AuditEvent | None:
         )
 
 
-async def _config_warnings(app_dev_mode: bool) -> list[str]:
+async def _config_warnings(app_dev_mode: bool, broken: set[str]) -> list[str]:
+    """Checks on sections that load; a broken one is reported as broken instead."""
     warnings = []
-    if not (await ad_account_config.get()).users_ous:
+    if ad_account_config.prefix not in broken and not (await ad_account_config.get()).users_ous:
         warnings.append("ops_warn_no_user_ou")
-    if (await mail_config.get()).dev_mode and not app_dev_mode:
+    if mail_config.prefix not in broken and (await mail_config.get()).dev_mode and not app_dev_mode:
         warnings.append("ops_warn_mail_not_sent")
     return warnings
