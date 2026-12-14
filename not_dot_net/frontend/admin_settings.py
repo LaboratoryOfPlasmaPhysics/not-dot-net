@@ -298,6 +298,10 @@ async def _may_manage_settings(user, prefix: str) -> bool:
     return True
 
 
+# The old intranet's documents make a 70 MB bundle; app.upload_ceiling_bytes honours this.
+IMPORT_MAX_UPLOAD_MB = 200
+
+
 def _render_import_export(user):
     ui.label(t("import_export_help")).classes("text-sm text-grey mb-2")
 
@@ -325,6 +329,7 @@ def _render_import_export(user):
         label=t("import_file"),
         on_upload=handle_upload,
         auto_upload=True,
+        max_file_size=IMPORT_MAX_UPLOAD_MB * 1024 * 1024,
     ).props("accept=.json,.zip").classes("w-full max-w-md")
 
 

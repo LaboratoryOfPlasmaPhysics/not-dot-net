@@ -146,7 +146,7 @@ def create_app(
     async def refuse_oversized_uploads(request, call_next):
         # simplify: trusts Content-Length; a chunked body without one still gets spooled.
         declared = request.headers.get("content-length", "")
-        if "/upload/" in request.url.path and declared.isdigit() and int(declared) > await upload_ceiling_bytes():
+        if "/upload/" in request.url.path and declared.isdigit() and int(declared) > await upload_ceiling_bytes(request.url.path):
             return Response(status_code=413)
         return await call_next(request)
 
@@ -181,16 +181,32 @@ def create_app(
     setup_change_password()
 
 
-async def upload_ceiling_bytes() -> int:
+async def upload_ceiling_bytes(path: str = "") -> int:
     """No upload the app accepts is bigger than its largest configured limit
-    (plus multipart framing); anything larger is refused unread (SR-4)."""
+    (plus multipart framing); anything larger is refused unread (SR-4).
+
+    An uploader that declares a larger max_file_size (the admin bundle import)
+    lifts it for itself: its client id is known only to the admin's browser."""
     from not_dot_net.backend.workflow_config import workflows_config
     from not_dot_net.config import files_config
     from not_dot_net.frontend.floorplan import FLOORPLAN_MAX_UPLOAD_MB
     largest_mb = max((await workflows_config.get()).max_upload_size_mb,
                      (await files_config.get()).profile_photo_max_size_mb,
                      FLOORPLAN_MAX_UPLOAD_MB)
-    return (largest_mb + 1) * 1024 * 1024
+    largest = largest_mb * 1024 * 1024
+    return max(largest, _declared_upload_max(path)) + 1024 * 1024
+
+
+def _declared_upload_max(path: str) -> int:
+    """max_file_size of the uploader at /_nicegui/client/<client>/upload/<element>, or 0."""
+    from nicegui import Client
+    parts = path.split("/")
+    if len(parts) != 6 or parts[4] != "upload" or not parts[5].isdigit():
+        return 0
+    client = Client.instances.get(parts[3])
+    element = client.elements.get(int(parts[5])) if client is not None else None
+    declared = element.props.get("max-file-size") if element is not None else None
+    return declared if isinstance(declared, int) else 0
 
 
 async def _log_broken_settings() -> None:
