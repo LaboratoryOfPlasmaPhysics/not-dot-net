@@ -57,43 +57,54 @@ async def _render_page_list(container, user: User):
             ui.label(t("pages_empty")).classes("text-grey")
             return
 
-        for page in pages:
-            with ui.card().classes("w-full q-py-sm q-px-md mb-2"):
-                with ui.row().classes("items-center justify-between w-full"):
-                    with ui.row().classes("items-center gap-2"):
-                        ui.link(page.title, f"/pages/{page.slug}").classes(
-                            "text-subtitle1 font-bold"
-                        )
-                        if not page.published:
-                            ui.badge(t("page_draft"), color="orange").props("dense")
-                    if can_manage:
-                        with ui.row().classes("gap-1"):
-                            ui.button(
-                                icon="edit",
-                                on_click=lambda p=page: _show_editor(container, user, p),
-                            ).props(
-                                f'flat dense round color=primary size=sm aria-label="{t("edit")}"'
-                            ).tooltip(t("edit"))
+        published = [p for p in pages if p.published]
+        drafts = [p for p in pages if not p.published]
+        for page in published:
+            _page_card(container, user, page, can_manage)
+        if drafts:
+            # Closed by default: dozens of imported drafts must not bury the real pages.
+            with ui.expansion(t("page_drafts_section", n=len(drafts)), icon="edit_note", value=False).classes("w-full"):
+                for page in drafts:
+                    _page_card(container, user, page, can_manage)
 
-                            async def do_delete(p=page):
-                                try:
-                                    await check_permission(user, MANAGE_PAGES)
-                                except PermissionError:
-                                    ui.notify(t("permission_denied"), color="negative")
-                                    return
-                                await delete_page(p.id, actor=user)
-                                ui.notify(t("page_deleted"), color="positive")
-                                await _render_page_list(container, user)
 
-                            delete_dlg = confirm_dialog(
-                                t("confirm_delete_page", title=page.title), do_delete,
-                                confirm_label=t("delete"),
-                            )
-                            ui.button(
-                                icon="delete", on_click=delete_dlg.open,
-                            ).props(
-                                f'flat dense round color=negative size=sm aria-label="{t("delete")}"'
-                            ).tooltip(t("delete"))
+def _page_card(container, user: User, page, can_manage: bool) -> None:
+    with ui.card().classes("w-full q-py-sm q-px-md mb-2"):
+        with ui.row().classes("items-center justify-between w-full"):
+            with ui.row().classes("items-center gap-2"):
+                ui.link(page.title, f"/pages/{page.slug}").classes(
+                    "text-subtitle1 font-bold"
+                )
+                if not page.published:
+                    ui.badge(t("page_draft"), color="orange").props("dense")
+            if can_manage:
+                with ui.row().classes("gap-1"):
+                    ui.button(
+                        icon="edit",
+                        on_click=lambda p=page: _show_editor(container, user, p),
+                    ).props(
+                        f'flat dense round color=primary size=sm aria-label="{t("edit")}"'
+                    ).tooltip(t("edit"))
+
+                    async def do_delete(p=page):
+                        try:
+                            await check_permission(user, MANAGE_PAGES)
+                        except PermissionError:
+                            ui.notify(t("permission_denied"), color="negative")
+                            return
+                        await delete_page(p.id, actor=user)
+                        ui.notify(t("page_deleted"), color="positive")
+                        await _render_page_list(container, user)
+
+                    delete_dlg = confirm_dialog(
+                        t("confirm_delete_page", title=page.title), do_delete,
+                        confirm_label=t("delete"),
+                    )
+                    ui.button(
+                        icon="delete", on_click=delete_dlg.open,
+                    ).props(
+                        f'flat dense round color=negative size=sm aria-label="{t("delete")}"'
+                    ).tooltip(t("delete"))
 
 
 def _is_dirty(initial: tuple[str, str], current: tuple[str, str]) -> bool:
