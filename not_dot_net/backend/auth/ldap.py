@@ -169,6 +169,8 @@ def _build_tls(ldap_cfg: LdapConfig) -> Tls | None:
 
 # A DC that drops packets would otherwise hold a login for the OS TCP timeout (minutes).
 CONNECT_TIMEOUT_S = 10
+# And one that accepts the connection but never answers would hold a thread forever.
+RECEIVE_TIMEOUT_S = 3 * CONNECT_TIMEOUT_S
 
 
 def _build_server_or_pool(ldap_cfg: LdapConfig) -> Server | ServerPool:
@@ -199,7 +201,8 @@ def default_ldap_connect(ldap_cfg: LdapConfig, username: str, password: str) -> 
     bind_user = f"{username}@{ldap_cfg.domain}"
     # Bound by hand, not auto_bind: auto_bind keeps only "invalidCredentials"
     # and drops AD's `data 773` sub-code, the only sign of an expired password.
-    conn = Connection(server, user=bind_user, password=password, auto_bind=AUTO_BIND_NONE)
+    conn = Connection(server, user=bind_user, password=password, auto_bind=AUTO_BIND_NONE,
+                      receive_timeout=RECEIVE_TIMEOUT_S)
     conn.open()
     if ldap_cfg.tls_mode == TlsMode.START_TLS:
         conn.start_tls()
@@ -243,6 +246,10 @@ def password_expired(exc: Exception) -> bool:
 
 class AdPasswordExpired(Exception):
     """Right password, but AD requires it to be changed before any login."""
+
+
+class AdUnavailable(Exception):
+    """AD could not be asked: the password was never checked, right or wrong (OPS-3)."""
 
 
 def _attr_value(entry, name: str) -> str | None:
@@ -321,6 +328,7 @@ def ldap_authenticate(
     """Bind to AD, search for user attributes by sAMAccountName.
 
     Returns (LdapUserInfo, bound Connection) on success, None on auth failure.
+    Raises AdUnavailable when AD can't be reached or refuses the search.
     The caller owns the connection and must unbind or store it.
     """
     try:
@@ -332,7 +340,7 @@ def ldap_authenticate(
         return None
     except LDAPException as exc:
         logger.warning("LDAP connection error for '%s': %s", username, exc)
-        return None
+        raise AdUnavailable(str(exc)) from exc
 
     try:
         if _bind_name_owned_by_another_account(conn, ldap_cfg, username):
@@ -360,6 +368,10 @@ def ldap_authenticate(
             conn.unbind()
             return None
         return info, conn
+    except LDAPException as exc:
+        conn.unbind()
+        logger.exception("LDAP search failed for '%s'", username)
+        raise AdUnavailable(str(exc)) from exc
     except Exception:
         conn.unbind()
         raise
@@ -451,6 +463,10 @@ def get_ldap_connect() -> Callable[..., Connection]:
 
 class LdapModifyError(Exception):
     """Raised when an AD modify fails (bind, permissions, or server error)."""
+
+
+class UidTakenInAd(LdapModifyError):
+    """AD already has an account with this uidNumber, made outside the app."""
 
 
 _AD_BIND_SCOPE = "ad-bind"
@@ -965,6 +981,15 @@ _UAC_NORMAL_ACCOUNT = 0x200
 _UAC_NORMAL_ACCOUNT_DISABLED = 0x202
 
 
+def _refuse_uid_in_use(conn: Connection, base_dn: str, uid: int) -> None:
+    """A UID may already own files on disk: never give a second account the same one (OPS-2)."""
+    found = conn.search(base_dn, f"(uidNumber={int(uid)})", attributes=["sAMAccountName"])
+    if found and conn.entries:
+        raise UidTakenInAd(f"uidNumber {uid} is already used in AD by {conn.entries[0].entry_dn}")
+    if not found and conn.result.get("result", 0) != 0:
+        raise LdapModifyError(f"uidNumber check failed: {conn.result.get('description')}")
+
+
 def ldap_create_user(
     new_user: NewAdUser,
     bind_username: str,
@@ -1001,6 +1026,7 @@ def ldap_create_user(
 
     conn = _ldap_bind(bind_username, bind_password, ldap_cfg, connect)
     try:
+        _refuse_uid_in_use(conn, ldap_cfg.base_dn, new_user.uid_number)
         ok = conn.add(dn, object_class, attrs)
         if not ok:
             raise LdapModifyError(

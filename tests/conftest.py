@@ -1,3 +1,4 @@
+import asyncio
 import pytest
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
@@ -60,7 +61,8 @@ async def setup_db(request, monkeypatch):
             return None
 
         async def _noop_worker():
-            return None
+            # Idles like the real worker: /healthz reads a finished one as dead.
+            await asyncio.Event().wait()
 
         monkeypatch.setattr(db_module, "init_db", lambda url: None)
         monkeypatch.setattr(app_module, "init_db", lambda url: None)

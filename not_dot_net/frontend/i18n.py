@@ -76,6 +76,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "password": "Password",
         "log_in": "Log in",
         "invalid_credentials": "Invalid credentials",
+        "directory_unavailable": "The lab directory can't be reached right now. Your password was not checked — try again in a few minutes.",
         "login_throttled": "Too many failed attempts — wait a few minutes and try again",
         # Directory
         "search_placeholder": "Search by name, team, office, email...",
@@ -817,6 +818,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "password": "Mot de passe",
         "log_in": "Connexion",
         "invalid_credentials": "Identifiants invalides",
+        "directory_unavailable": "L'annuaire du labo est injoignable pour le moment. Votre mot de passe n'a pas été vérifié — réessayez dans quelques minutes.",
         "login_throttled": "Trop de tentatives échouées — patientez quelques minutes puis réessayez",
         # Directory
         "search_placeholder": "Rechercher par nom, équipe, bureau, e-mail...",

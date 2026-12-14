@@ -86,10 +86,10 @@ def test_ldap_create_user_happy_path():
     assert dn == "CN=Alice Smith,OU=Users,DC=x,DC=y"
 
     ops = [c[0] for c in conn.calls]
-    # Expected order: add → modify (password) → modify (pwdLastSet=0) → modify (UAC=0x200)
-    assert ops == ["add", "modify", "modify", "modify"]
+    # Expected order: uidNumber check → add → modify (password) → modify (pwdLastSet=0) → modify (UAC=0x200)
+    assert ops == ["search", "add", "modify", "modify", "modify"]
 
-    _, (added_dn, oc, attrs) = conn.calls[0]
+    _, (added_dn, oc, attrs) = conn.calls[1]
     assert added_dn == dn
     assert set(["top", "person", "organizationalPerson", "user"]).issubset(set(oc))
     assert attrs["sAMAccountName"] == "alice"
@@ -102,16 +102,16 @@ def test_ldap_create_user_happy_path():
     assert attrs["userAccountControl"] == "514"  # 0x202
 
     # Password is UTF-16LE quoted
-    _, (_, pwd_changes) = conn.calls[1]
+    _, (_, pwd_changes) = conn.calls[2]
     pwd_value = pwd_changes["unicodePwd"][0][1][0]
     assert pwd_value == ('"Init!Pass1234"').encode("utf-16-le")
 
     # pwdLastSet=0
-    _, (_, pls_changes) = conn.calls[2]
+    _, (_, pls_changes) = conn.calls[3]
     assert pls_changes["pwdLastSet"][0][1] == ["0"]
 
     # Final UAC enable
-    _, (_, uac_changes) = conn.calls[3]
+    _, (_, uac_changes) = conn.calls[4]
     assert uac_changes["userAccountControl"][0][1] == ["512"]  # 0x200
 
 
@@ -136,7 +136,7 @@ def test_ldap_create_user_add_failure_raises_before_password():
     cfg = LdapConfig(base_dn="DC=x,DC=y")
     with pytest.raises(LdapModifyError):
         ldap_create_user(NewAdUser(**_new_user_kwargs()), "a", "p", cfg, _fake_connect_returning(conn))
-    assert [c[0] for c in conn.calls] == ["add"]
+    assert [c[0] for c in conn.calls] == ["search", "add"]
 
 
 def test_ldap_create_user_password_failure_raises():
@@ -147,7 +147,7 @@ def test_ldap_create_user_password_failure_raises():
     cfg = LdapConfig(base_dn="DC=x,DC=y")
     with pytest.raises(LdapModifyError):
         ldap_create_user(NewAdUser(**_new_user_kwargs()), "a", "p", cfg, _fake_connect_returning(conn))
-    assert [c[0] for c in conn.calls] == ["add", "modify"]  # add ok, password modify fails
+    assert [c[0] for c in conn.calls] == ["search", "add", "modify"]  # add ok, password modify fails
 
 
 def test_ldap_create_user_no_force_change_skips_pwdlastset():
@@ -158,7 +158,7 @@ def test_ldap_create_user_no_force_change_skips_pwdlastset():
     ldap_create_user(new_user, "a", "p", cfg, _fake_connect_returning(conn))
     ops = [c[0] for c in conn.calls]
     # add → unicodePwd modify → UAC enable (no pwdLastSet)
-    assert ops == ["add", "modify", "modify"]
+    assert ops == ["search", "add", "modify", "modify"]
 
 
 def test_ldap_add_to_groups_calls_modify_per_group():
@@ -308,3 +308,18 @@ def test_ldap_reset_password_failure_raises():
         ldap_reset_password("CN=alice,DC=x", "Fresh!Pass987", "a", "p", cfg,
                             _fake_connect_returning(conn))
     assert [c[0] for c in conn.calls] == ["modify"]
+
+
+def test_ldap_create_user_refuses_a_uid_ad_already_has():
+    """OPS-2 (review 2026-12-14): an account IT made by hand after the last seed
+    can hold the UID the allocator picked; it may own files on NFS."""
+    from not_dot_net.backend.auth.ldap import LdapConfig, NewAdUser, UidTakenInAd, ldap_create_user
+    conn = _FakeConn(search_returns_entries=[_FakeEntry({"sAMAccountName": "handmade"})])
+
+    with pytest.raises(UidTakenInAd):
+        ldap_create_user(NewAdUser(**_new_user_kwargs()), "admin", "pw",
+                         LdapConfig(base_dn="DC=x,DC=y"), _fake_connect_returning(conn))
+
+    assert [c[0] for c in conn.calls] == ["search"]
+    (_base, search_filter), _kw = conn.calls[0][1]
+    assert search_filter == "(uidNumber=10000)"

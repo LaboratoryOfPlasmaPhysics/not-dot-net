@@ -1,6 +1,8 @@
 """Change your own AD password — reachable logged out, for an expired one."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Optional
 
 from fastapi import Depends, Request
@@ -16,6 +18,9 @@ from not_dot_net.frontend.widgets import action_button
 
 # impacket's kpasswd sets no socket timeout; a firewalled port 464 would hang.
 CHANGE_TIMEOUT_S = 30
+# impacket's kpasswd sets no socket timeout, so a timed-out change keeps its
+# thread. Its own small pool means hung changes can't starve logins (OPS-9).
+_CHANGE_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="password-change")
 
 
 def setup():
@@ -81,7 +86,9 @@ async def _change(username: str, old: str, new: str, user: Optional[User], clien
     # ldap3 and impacket are blocking; NiceGUI serves every client from one event loop.
     try:
         await asyncio.wait_for(
-            asyncio.to_thread(change_own_password, username, old, new, cfg, client_ip=client_ip),
+            asyncio.get_running_loop().run_in_executor(
+                _CHANGE_POOL, partial(change_own_password, username, old, new, cfg, client_ip=client_ip),
+            ),
             CHANGE_TIMEOUT_S,
         )
     except TimeoutError as exc:

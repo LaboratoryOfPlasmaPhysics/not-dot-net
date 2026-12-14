@@ -15,6 +15,7 @@ import not_dot_net.backend.ad_account_config  # noqa: F401 — register AdAccoun
 import not_dot_net.backend.workflow_effects  # noqa: F401 — register effect handlers
 from not_dot_net.frontend.login import setup as setup_login, login_router
 from not_dot_net.frontend.directory import directory_router
+from not_dot_net.frontend.health import health_router
 from not_dot_net.frontend.floorplan import floorplan_router
 from not_dot_net.frontend.shell import setup as setup_shell
 from not_dot_net.frontend.workflow_token import setup as setup_token
@@ -135,8 +136,8 @@ def create_app(
         await ensure_vocabularies_seeded()
         logger.info("Vocabularies seeded")
 
-        from not_dot_net.backend.mail_outbox import run_outbox_worker
-        _outbox_task["task"] = asyncio.create_task(run_outbox_worker())
+        from not_dot_net.backend.mail_outbox import start_outbox_worker
+        _outbox_task["task"] = start_outbox_worker()
         logger.info("Mail outbox worker started")
 
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -188,6 +189,7 @@ def create_app(
         return response
 
     app.include_router(login_router)
+    app.include_router(health_router)
     app.include_router(floorplan_router)
     app.include_router(directory_router)
 

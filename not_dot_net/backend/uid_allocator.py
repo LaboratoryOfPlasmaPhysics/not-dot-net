@@ -53,7 +53,10 @@ class UidAllocationView:
 
 
 async def allocate_uid(user_id: uuid.UUID, sam_account: str) -> int:
-    """Allocate the smallest free UID in the configured [uid_min, uid_max] range.
+    """Allocate the next UID after the highest one used in [uid_min, uid_max].
+
+    Gaps are never refilled (OPS-2): a gap is a UID whose account was deleted,
+    or one made outside the app, and it may still own files on disk.
 
     Inserts a row marking the UID consumed; raises UidRangeExhausted if no free slot.
     Audit-logs the allocation with category='ad' action='allocate_uid'.
@@ -70,15 +73,14 @@ async def allocate_uid(user_id: uuid.UUID, sam_account: str) -> int:
     chosen: int | None = None
     for attempt in range(_ALLOCATION_ATTEMPTS):
         async with session_scope() as session:
-            rows = (await session.execute(
-                select(UidAllocation.uid).where(
+            highest = (await session.execute(
+                select(func.max(UidAllocation.uid)).where(
                     UidAllocation.uid >= lo, UidAllocation.uid <= hi,
-                ).order_by(UidAllocation.uid.asc())
-            )).scalars().all()
+                )
+            )).scalar_one_or_none()
 
-            used = set(rows)
-            chosen = next((n for n in range(lo, hi + 1) if n not in used), None)
-            if chosen is None:
+            chosen = lo if highest is None else highest + 1
+            if chosen > hi:
                 raise UidRangeExhausted(f"No free UID in [{lo}, {hi}]")
 
             session.add(UidAllocation(

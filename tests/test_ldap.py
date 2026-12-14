@@ -187,12 +187,39 @@ def test_authentication_returns_dn_and_extended_attrs():
     assert info.department == "Plasma"
 
 
-def test_ldap_exception_returns_none():
+def test_an_unreachable_directory_is_not_a_wrong_password():
+    """OPS-3 (review 2026-12-14): an AD outage told every user their password
+    was wrong, and each retry counted toward their lockout."""
+    import pytest
+    from not_dot_net.backend.auth.ldap import AdUnavailable
+
     def raising_connect(ldap_cfg: LdapConfig, username: str, password: str):
         raise LDAPException("server unavailable")
 
-    result = ldap_authenticate("jdoe", "secret", LDAP_CFG, connect=raising_connect)
-    assert result is None
+    with pytest.raises(AdUnavailable):
+        ldap_authenticate("jdoe", "secret", LDAP_CFG, connect=raising_connect)
+
+
+def test_a_failing_search_is_an_unavailable_directory_not_a_crash():
+    """A malformed user_filter raised out of the login handler as a 500."""
+    import pytest
+    from ldap3.core.exceptions import LDAPInvalidFilterError
+    from not_dot_net.backend.auth.ldap import AdUnavailable
+
+    class Conn:
+        unbound = False
+        entries = []
+
+        def search(self, *a, **k):
+            raise LDAPInvalidFilterError("bad filter")
+
+        def unbind(self):
+            Conn.unbound = True
+
+    with pytest.raises(AdUnavailable):
+        ldap_authenticate("jdoe", "secret", LDAP_CFG.model_copy(update={"user_filter": "(bad"}),
+                          connect=lambda *a: Conn())
+    assert Conn.unbound
 
 
 def test_search_filter_includes_escaped_username():

@@ -151,3 +151,55 @@ def test_ad_bind_dialog_failures_are_throttled():
     with pytest.raises(LdapModifyError, match="throttled"):
         _ldap_bind("administrator", "guess", cfg, wrong_password)
     assert len(calls) == MAX_FAILURES
+
+
+def test_an_account_is_bounded_however_many_addresses_try_it():
+    """A LAN client can write any X-Forwarded-For it likes: a fresh address per
+    guess must not mean unlimited guesses at one AD account."""
+    from not_dot_net.backend.auth.login_throttle import MAX_ACCOUNT_FAILURES
+    for n in range(MAX_ACCOUNT_FAILURES):
+        record_failure("alice", f"10.1.{n // 250}.{n % 250}")
+    assert retry_after_seconds("alice", "10.9.9.9") > 0
+    assert retry_after_seconds("bob", "10.9.9.9") == 0
+
+
+def test_a_success_does_not_refill_the_account_budget():
+    """Otherwise a guesser who also knows one valid login could interleave it."""
+    from not_dot_net.backend.auth.login_throttle import MAX_ACCOUNT_FAILURES
+    for n in range(MAX_ACCOUNT_FAILURES):
+        record_failure("alice", f"10.2.0.{n}")
+        record_success("alice", "10.3.0.1")
+    assert retry_after_seconds("alice", "10.3.0.1") > 0
+
+
+def test_failures_far_apart_never_add_up(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(login_throttle.time, "monotonic", lambda: clock[0])
+    for _ in range(MAX_FAILURES + 5):
+        record_failure("alice", "10.0.0.1")
+        clock[0] += login_throttle.LOCKOUT_S
+    assert retry_after_seconds("alice", "10.0.0.1") == 0
+
+
+async def test_an_ad_outage_says_so_and_costs_no_attempt(user, monkeypatch):
+    """OPS-3: AD down told every user their password was wrong, and each retry
+    counted toward the lockout they then hit once AD came back."""
+    import sys
+    from not_dot_net.backend.auth.ldap import AdUnavailable
+    login_page = sys.modules["not_dot_net.frontend.login"]
+
+    async def ad_down(username, password):
+        raise AdUnavailable("dc unreachable")
+
+    monkeypatch.setattr(login_page, "_try_ldap_auth", ad_down)
+    for _ in range(MAX_FAILURES + 1):
+        response = await user.http_client.post(
+            "/auth/login", data={"username": "jdoe", "password": "right"}, follow_redirects=False,
+        )
+        assert response.headers["location"] == "/login?error=unavailable"
+
+
+async def test_the_login_page_names_an_ad_outage(user):
+    from not_dot_net.frontend.i18n import t
+    await user.open("/login?error=unavailable")
+    await user.should_see(t("directory_unavailable"))

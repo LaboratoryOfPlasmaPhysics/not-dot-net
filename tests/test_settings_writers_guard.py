@@ -87,13 +87,29 @@ async def test_a_workflow_edit_that_drops_encryption_is_detected():
     assert await encryption_dropped(stored, edited)
 
 
-async def test_removing_an_encrypted_field_is_not_dropping_encryption():
+async def test_renaming_an_encrypted_field_to_a_plain_one_is_dropping_encryption():
+    """Removing `id_document` and adding a plain `id_document2` stores the same
+    files in clear: any encrypted field that disappears needs a superuser."""
     from not_dot_net.backend.field_definitions import encryption_dropped
     from not_dot_net.backend.workflow_config import workflows_config
+    from not_dot_net.config import FieldConfig
     stored = await workflows_config.get()
     edited = stored.model_copy(deep=True)
     step = next(s for s in edited.workflows["onboarding"].steps if s.key == "newcomer_info")
     step.fields = [f for f in step.fields if getattr(f, "name", None) != "id_document"]
+    step.fields.append(FieldConfig(name="id_document2", type="file", label="ID"))
+
+    assert await encryption_dropped(stored, edited)
+
+
+async def test_adding_a_plain_field_is_not_dropping_encryption():
+    from not_dot_net.backend.field_definitions import encryption_dropped
+    from not_dot_net.backend.workflow_config import workflows_config
+    from not_dot_net.config import FieldConfig
+    stored = await workflows_config.get()
+    edited = stored.model_copy(deep=True)
+    step = next(s for s in edited.workflows["onboarding"].steps if s.key == "newcomer_info")
+    step.fields.append(FieldConfig(name="invitation", type="file", label="Invitation"))
 
     assert not await encryption_dropped(stored, edited)
 

@@ -1,8 +1,9 @@
 """Durable mail outbox: enqueue + background worker that drains it.
 
 `backend.mail.send_mail` writes rows here; `run_outbox_worker` (started
-in `app.startup`) sends them with capped exponential backoff. Single
-in-process worker; not safe across multiple replicas.
+in `app.startup`) sends them with capped exponential backoff. Each row is
+locked while it is sent and other workers skip it, so a rolling deploy's two
+pods never send the same mail twice.
 """
 
 import asyncio
@@ -151,7 +152,7 @@ async def _drain_outbox_once() -> int:
     processed = 0
     for row_id in [r.id for r in rows]:
         async with session_scope() as session:
-            row = await session.get(MailOutbox, row_id)
+            row = (await session.execute(_claim_statement(row_id))).scalar_one_or_none()
             if row is None or row.sent_at is not None or row.failed_at is not None:
                 continue
             try:
@@ -161,6 +162,11 @@ async def _drain_outbox_once() -> int:
             await session.commit()
             processed += 1
     return processed
+
+
+def _claim_statement(row_id: uuid.UUID):
+    """The row, locked until commit; None if another worker holds it."""
+    return select(MailOutbox).where(MailOutbox.id == row_id).with_for_update(skip_locked=True)
 
 
 async def purge_sent_rows(retention: timedelta = SENT_RETENTION) -> int:
@@ -181,6 +187,20 @@ async def purge_sent_rows(retention: timedelta = SENT_RETENTION) -> int:
         )
         await session.commit()
         return result.rowcount or 0
+
+
+_worker: asyncio.Task | None = None
+
+
+def start_outbox_worker() -> asyncio.Task:
+    global _worker
+    _worker = asyncio.create_task(run_outbox_worker())
+    return _worker
+
+
+def worker_running() -> bool:
+    """False once a started worker has stopped; True before it starts (nothing has failed)."""
+    return _worker is None or not _worker.done()
 
 
 async def run_outbox_worker() -> None:

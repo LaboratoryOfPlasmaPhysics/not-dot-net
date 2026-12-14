@@ -124,7 +124,7 @@ async def _test_ldap(username: str, password: str):
     from not_dot_net.backend.db import init_db
     from not_dot_net.backend.app_config import AppSetting  # noqa: F401 — register model
     from not_dot_net.backend.auth.ldap import (
-        ldap_config, ldap_authenticate, get_ldap_connect,
+        ldap_config, ldap_authenticate, get_ldap_connect, AdUnavailable,
         default_ldap_connect,
     )
 
@@ -177,7 +177,11 @@ async def _test_ldap(username: str, password: str):
     conn.unbind()
 
     print(f"\nStep 3: full auth flow...")
-    auth_result = ldap_authenticate(username, password, cfg, get_ldap_connect())
+    try:
+        auth_result = ldap_authenticate(username, password, cfg, get_ldap_connect())
+    except AdUnavailable as exc:
+        print(f"  Directory unavailable: {exc}")
+        raise SystemExit(1)
     if auth_result is None:
         print("  Auth+search returned None — check Step 2 output above.")
         raise SystemExit(1)

@@ -33,6 +33,7 @@ from not_dot_net.backend.auth.ldap import (
     ldap_reset_password,
     ldap_add_to_groups,
     NewAdUser,
+    UidTakenInAd,
     NO_LOCAL_PASSWORD,
     LdapModifyError,
     get_ldap_connect,
@@ -156,6 +157,24 @@ async def _newcomer_account(request, form_data: dict) -> User:
         return account
 
 
+# Each refused UID stays consumed, so this only loops over accounts made by hand.
+_UID_TRIES = 20
+
+
+async def _create_with_a_free_uid(target_id, sam, ad_user, create) -> tuple[int, str]:
+    """Allocate a UID and create the account; on a UID AD already has, take the next one."""
+    for _ in range(_UID_TRIES):
+        uid = await allocate_uid(target_id, sam)
+        try:
+            return uid, await create(ad_user(uid))
+        except UidTakenInAd as exc:
+            logger.warning("UID %s is already used in AD (%s); taking the next one", uid, exc)
+        except LdapModifyError as exc:
+            exc.uid = uid
+            raise
+    raise LdapModifyError(f"{_UID_TRIES} UIDs in a row are already used in AD: re-seed the allocator")
+
+
 async def handle_ad_account_creation(
     request,
     form_data: dict,
@@ -257,25 +276,29 @@ async def handle_ad_account_creation(
             detail=f"sam={sam} uid={uid} dn={new_dn} idempotent_retry succeeded=True",
         )
     else:
-        uid = await allocate_uid(target.id, sam)
-        new_user = _NewAdUser(
-            sam_account=sam,
-            given_name=first,
-            surname=last,
-            display_name=display_name,
-            mail=mail,
-            description=description,
-            ou_dn=ou_dn,
-            uid_number=uid,
-            gid_number=gid_number,
-            login_shell=form_data.get("login_shell") or ad_cfg.default_login_shell,
-            home_directory=form_data["home_directory"],
-            initial_password=initial_password,
-            must_change_password=True,
-        )
+        def ad_user(uid: int):
+            return _NewAdUser(
+                sam_account=sam,
+                given_name=first,
+                surname=last,
+                display_name=display_name,
+                mail=mail,
+                description=description,
+                ou_dn=ou_dn,
+                uid_number=uid,
+                gid_number=gid_number,
+                login_shell=form_data.get("login_shell") or ad_cfg.default_login_shell,
+                home_directory=form_data["home_directory"],
+                initial_password=initial_password,
+                must_change_password=True,
+            )
         try:
-            new_dn = await asyncio.to_thread(_ldap_create, new_user, bind_user, bind_pw, ldap_cfg, _connect)
+            uid, new_dn = await _create_with_a_free_uid(
+                target.id, sam, ad_user, lambda u: asyncio.to_thread(
+                    _ldap_create, u, bind_user, bind_pw, ldap_cfg, _connect),
+            )
         except _LdapModifyError as e:
+            uid = getattr(e, "uid", None)
             # The UID row is deliberately NOT released here: UIDs are never
             # reused (see uid_allocator), because a UID that was handed out may
             # already own files on disk. Leaking one on a failed create is the

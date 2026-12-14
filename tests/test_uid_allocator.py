@@ -33,14 +33,16 @@ async def test_allocate_uid_empty_returns_uid_min():
 
 
 @pytest.mark.asyncio
-async def test_allocate_uid_fills_smallest_gap():
+async def test_allocate_uid_never_refills_a_gap():
+    """OPS-2 (review 2026-12-14): a gap is a UID whose account was deleted, or
+    made by hand after the last seed; it may still own files on disk."""
     uid_user = await _make_user()
     async with session_scope() as session:
         session.add(UidAllocation(uid=10000, source="allocated", sam_account="a"))
         session.add(UidAllocation(uid=10002, source="allocated", sam_account="b"))
         await session.commit()
     uid = await allocate_uid(uid_user, "c")
-    assert uid == 10001
+    assert uid == 10003
 
 
 @pytest.mark.asyncio

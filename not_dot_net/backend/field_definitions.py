@@ -106,7 +106,9 @@ async def _encryption_by_field(workflows) -> dict[tuple[str, str, str], bool]:
 
 
 async def encryption_dropped(old_workflows, new_workflows) -> bool:
-    """Whether a field present in both configs was encrypted and no longer is."""
+    """Whether an encrypted field is no longer an encrypted field: switched off,
+    removed, or renamed. Renaming would store the same files in clear, so any
+    encrypted field that disappears counts."""
     old = await _encryption_by_field(old_workflows)
     new = await _encryption_by_field(new_workflows)
-    return any(was and not new.get(key, True) for key, was in old.items())
+    return any(was and not new.get(key, False) for key, was in old.items())

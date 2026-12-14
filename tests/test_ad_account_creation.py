@@ -232,3 +232,44 @@ async def test_ad_account_creation_idempotent_retry_resets_password(monkeypatch)
     async with session_scope() as session:
         rows = (await session.execute(select(UidAllocation))).scalars().all()
     assert rows == [], "no new UID must be allocated on an idempotent retry"
+
+
+
+@pytest.mark.asyncio
+async def test_ad_account_creation_skips_a_uid_ad_already_has(monkeypatch):
+    """OPS-2: the UID stays consumed and the next one is tried."""
+    from not_dot_net.backend.workflow_ad_account import handle_ad_account_creation
+    from not_dot_net.backend.ad_account_config import ad_account_config
+    from not_dot_net.backend.auth.ldap import UidTakenInAd
+    from not_dot_net.backend.db import session_scope, User, AuthMethod
+    from not_dot_net.backend.uid_allocator import UidAllocation
+    from sqlalchemy import select
+    import not_dot_net.backend.workflow_ad_account as wa
+
+    cfg = await ad_account_config.get()
+    await ad_account_config.set(cfg.model_copy(update={"users_ous": ["OU=Users,DC=x,DC=y"]}))
+    tried = []
+
+    def create(new_user, bu, bp, cfg, connect=None):
+        tried.append(new_user.uid_number)
+        if len(tried) == 1:
+            raise UidTakenInAd("taken")
+        return f"CN={new_user.display_name},{new_user.ou_dn}"
+
+    monkeypatch.setattr(wa, "ldap_lookup_by_sam", lambda *a, **kw: None)
+    monkeypatch.setattr(wa, "ldap_create_user", create)
+    monkeypatch.setattr(wa, "ldap_add_to_groups", lambda *a, **kw: {})
+    async with session_scope() as session:
+        session.add(User(email="t2@example.com", full_name="T", hashed_password="x",
+                         auth_method=AuthMethod.LOCAL, role="", is_active=False))
+        await session.commit()
+
+    form = {"first_name": "Bob", "last_name": "Jones", "sam_account": "jones",
+            "ou_dn": "OU=Users,DC=x,DC=y", "mail": "bob@x.y", "home_directory": "/home/jones", "groups": []}
+    result = await handle_ad_account_creation(MagicMock(target_email="t2@example.com", id="req-2"),
+                                              form, ("admin", "pw"), MagicMock(id="actor-1"))
+
+    assert tried == [10000, 10001] and result.uid == 10001
+    async with session_scope() as session:
+        consumed = set((await session.execute(select(UidAllocation.uid))).scalars())
+    assert {10000, 10001} <= consumed

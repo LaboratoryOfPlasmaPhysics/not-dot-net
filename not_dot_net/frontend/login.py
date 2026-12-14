@@ -23,7 +23,7 @@ from not_dot_net.backend.db import User, session_scope
 from not_dot_net.backend.users import get_user_manager, cookie_transport, end_sessions, get_jwt_strategy, current_active_user_optional
 from not_dot_net.frontend.i18n import apply_client_locale, t
 from not_dot_net.backend.auth import login_throttle
-from not_dot_net.backend.auth.ldap import AdPasswordExpired
+from not_dot_net.backend.auth.ldap import AdPasswordExpired, AdUnavailable
 
 logger = logging.getLogger("not_dot_net.login")
 
@@ -98,6 +98,9 @@ async def handle_login(
             return RedirectResponse(
                 f"/change-password?{urlencode({'username': username, 'expired': 1})}", status_code=303
             )
+        except AdUnavailable:
+            # The password was never checked, so this is no failed attempt.
+            return RedirectResponse("/login?error=unavailable", status_code=303)
 
     if user is None or not user.is_active:
         login_throttle.record_failure(username, ip)
@@ -271,6 +274,8 @@ def setup():
                     ui.label(t("password_changed_log_in")).classes("text-positive")
                 if error == "throttled":
                     ui.label(t("login_throttled")).classes("text-negative")
+                elif error == "unavailable":
+                    ui.label(t("directory_unavailable")).classes("text-negative")
                 elif error:
                     ui.label(t("invalid_credentials")).classes("text-negative")
 

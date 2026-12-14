@@ -6,6 +6,7 @@ The dashboard turns a card red, but only for someone who opens the app.
 import logging
 from datetime import date
 
+from sqlalchemy.orm import defer
 from sqlalchemy import select
 
 from not_dot_net.backend import mail
@@ -45,7 +46,7 @@ async def run_pending_digest_job() -> None:
 
 async def _active_users() -> list[User]:
     async with session_scope() as session:
-        rows = await session.scalars(select(User).where(User.is_active.is_(True), User.email != ""))
+        rows = await session.scalars(select(User).options(defer(User.photo)).where(User.is_active.is_(True), User.email != ""))
         return list(rows)
 
 

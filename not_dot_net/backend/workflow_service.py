@@ -11,6 +11,7 @@ import shutil
 import uuid
 from datetime import date as dt_date, datetime, timedelta, timezone
 
+from sqlalchemy.orm import defer
 from sqlalchemy import and_, delete as sa_delete, func as sa_func, or_, select
 
 from not_dot_net.backend import workflow_uploads
@@ -163,7 +164,7 @@ async def _fire_notifications(req, event: str, step_key: str, wf):
 
         async def get_users_by_role(role_str):
             result = await session.execute(
-                select(User).where(
+                select(User).options(defer(User.photo)).where(
                     User.role == role_str,
                     User.is_active == True,
                 )
