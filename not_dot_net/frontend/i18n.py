@@ -591,6 +591,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "page_deleted": "Page deleted",
         "page_not_found": "Page not found",
         "page_draft": "Draft",
+        "page_draft_banner": "Draft — not published. Only page managers can see it.",
         "confirm_delete_page": "Delete the page \"{title}\"? Published links to it will break.",
         # Workflow detail
         "requested_by": "Requested by",
@@ -1380,6 +1381,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "page_deleted": "Page supprimée",
         "page_not_found": "Page introuvable",
         "page_draft": "Brouillon",
+        "page_draft_banner": "Brouillon — non publié. Seuls les gestionnaires de pages le voient.",
         "confirm_delete_page": "Supprimer la page « {title} » ? Les liens publiés vers elle seront cassés.",
         # Workflow detail
         "requested_by": "Demandé par",

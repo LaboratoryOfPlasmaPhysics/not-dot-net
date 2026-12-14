@@ -16,12 +16,20 @@ from not_dot_net.frontend.i18n import apply_client_locale, t
 page_files_router = APIRouter()
 
 
-@page_files_router.get("/pages/{slug}/files/{name}")
-async def serve_page_file(slug: str, name: str, viewer=Depends(current_active_user_optional)):
-    """Whoever sees the page sees its files: anyone for a published page,
-    page managers for a draft."""
+async def visible_page(slug: str, viewer):
+    """The page if this viewer may see it: anyone for a published page,
+    page managers (and superusers) for a draft."""
     page = await get_page(slug)
     if page is None or not (page.published or await has_permissions(viewer, MANAGE_PAGES)):
+        return None
+    return page
+
+
+@page_files_router.get("/pages/{slug}/files/{name}")
+async def serve_page_file(slug: str, name: str, viewer=Depends(current_active_user_optional)):
+    """Whoever sees the page sees its files."""
+    page = await visible_page(slug, viewer)
+    if page is None:
         raise HTTPException(status_code=404)
     try:
         path = page_file_path(page.id, name)
@@ -52,9 +60,9 @@ def public_header(*, home_button: bool) -> None:
 
 def setup():
     @ui.page("/pages/{slug}")
-    async def page_view(slug: str):
+    async def page_view(slug: str, viewer=Depends(current_active_user_optional)):
         apply_client_locale()
-        page = await get_page(slug, published_only=True)
+        page = await visible_page(slug, viewer)
 
         public_header(home_button=True)
 
@@ -68,4 +76,8 @@ def setup():
             ui.label(page.title).classes("text-h4 text-weight-light mb-4").style(
                 "color: #0F52AC"
             )
+            if not page.published:
+                ui.label(t("page_draft_banner")).classes(
+                    "w-full q-pa-sm q-mb-md text-weight-medium bg-orange-2 text-orange-10 rounded-borders"
+                )
             ui.markdown(page.content).classes("w-full")
