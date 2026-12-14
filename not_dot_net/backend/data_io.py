@@ -5,13 +5,20 @@ windows and floor plans stay behind. Back up with pg_dump.
 """
 
 import asyncio
+import io
+import json
+import re
 import uuid
+import zipfile
+from dataclasses import dataclass
 from datetime import datetime, UTC
+from urllib.parse import unquote
 
 from sqlalchemy import func, select
 
 from not_dot_net.backend.booking_models import Resource, ResourceStatus
 from not_dot_net.backend.db import session_scope, User
+from not_dot_net.backend.page_files import page_file_url, save_page_file
 from not_dot_net.backend.page_models import Page
 from not_dot_net.backend.tenure_service import UserTenure
 
@@ -302,4 +309,100 @@ async def import_all(data: dict, *, replace: bool = False, actor=None) -> dict:
     if "tenures" in data:
         await check_permission(actor, "manage_users")
         result["tenures"] = await import_tenures(data["tenures"], replace=replace)
+    return result
+
+
+@dataclass(frozen=True)
+class BundleFile:
+    page: str
+    name: str
+    source_url: str
+    data: bytes
+
+
+_MD_LINK_TARGET = re.compile(r"\]\((<[^>\n]+>|[^)\n]+)\)")
+
+
+def _read_zip(content: bytes) -> tuple[dict, list[BundleFile]]:
+    """bundle.json is import_all's shape plus `files`: [{page, name, source_url}],
+    each stored at files/<page>/<name>. A listed file missing from the zip is dropped."""
+    # simplify: the whole bundle sits in memory (~100 MB for the old intranet); stream if it grows.
+    with zipfile.ZipFile(io.BytesIO(content)) as zf:
+        bundle = json.loads(zf.read("bundle.json"))
+        if not isinstance(bundle, dict):
+            raise ValueError("bundle.json must hold an object")
+        names = set(zf.namelist())
+        files = [
+            BundleFile(_as_str(f.get("page"), ""), _as_str(f.get("name"), ""),
+                       _as_str(f.get("source_url"), ""), zf.read(f"files/{f['page']}/{f['name']}"))
+            for f in _iter_import_items(bundle.get("files", []))[0]
+            if f"files/{f.get('page')}/{f.get('name')}" in names
+        ]
+    return bundle, files
+
+
+async def _page_ids_by_slug() -> dict[str, uuid.UUID]:
+    async with session_scope() as session:
+        return dict((await session.execute(select(Page.slug, Page.id))).all())
+
+
+def _store_files(files: list[BundleFile], page_ids: dict) -> list[BundleFile]:
+    stored = []
+    for f in files:
+        if f.page not in page_ids:
+            continue
+        try:
+            save_page_file(page_ids[f.page], f.name, f.data)
+        except ValueError:
+            continue
+        stored.append(f)
+    return stored
+
+
+def _url_key(url: str) -> str:
+    # The old IIS site ignored case and links mix "InfosLPP"/"infosLPP", "%20"/" ".
+    return unquote(url.strip("<>").strip()).casefold()
+
+
+def _relink(content: str, slug: str, by_url: dict[str, BundleFile]) -> tuple[str, list[BundleFile]]:
+    """Markdown link targets only: an imported page's plain-text source line stays."""
+    hits = []
+
+    def swap(match):
+        f = by_url.get(_url_key(match.group(1)))
+        if f is None:
+            return match.group(0)
+        hits.append(f)
+        return f"]({page_file_url(slug, f.name)})"
+
+    return _MD_LINK_TARGET.sub(swap, content), hits
+
+
+async def _relink_old_urls(files: list[BundleFile]) -> list[str]:
+    """Point links to an original document at a copy stored on the linking page,
+    so a published page never links to a file of a draft (guests would get 404)."""
+    by_url = {_url_key(f.source_url): f for f in files if f.source_url}
+    relinked = []
+    async with session_scope() as session:
+        for page in (await session.execute(select(Page).order_by(Page.slug))).scalars():
+            content, hits = _relink(page.content, page.slug, by_url)
+            if not hits:
+                continue
+            await asyncio.to_thread(lambda: [save_page_file(page.id, f.name, f.data) for f in hits])
+            page.content = content
+            relinked.append(page.slug)
+        await session.commit()
+    return relinked
+
+
+async def import_zip(content: bytes, *, replace: bool = False, actor=None) -> dict:
+    """import_all, then the files of each page, then re-point old links."""
+    bundle, files = await asyncio.to_thread(_read_zip, content)
+    result = await import_all(bundle, replace=replace, actor=actor)
+    stored = await asyncio.to_thread(_store_files, files, await _page_ids_by_slug())
+    result["files"] = {
+        "stored": len(stored),
+        "skipped": len(files) - len(stored),
+        "relinked_pages": await _relink_old_urls(stored),
+    }
     return result

@@ -122,11 +122,14 @@ tests/failles_securite_intranet.md
 data/encrypted/
 data/uploads/
 data/floorplans/
+data/page_files/
 
 # Local data / inventory files — never commit
 old-intranet-pages/
 old-intranet-pages.json
 old-intranet-resources.json
+old-intranet-docs/
+old-intranet-docs.zip
 .serena/
 
 # Generated code review artifacts

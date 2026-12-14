@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from not_dot_net.backend.db import session_scope
+from not_dot_net.backend.page_files import delete_page_files, page_files_prefix
 from not_dot_net.backend.page_models import Page
 from not_dot_net.backend.permissions import check_permission, permission
 from not_dot_net.backend.user_errors import user_error
@@ -98,6 +99,7 @@ async def update_page(page_id: uuid.UUID, actor=None, **kwargs) -> Page:
         page = await session.get(Page, page_id)
         if page is None:
             raise ValueError(f"Page {page_id} not found")
+        old_slug = page.slug
         for key, value in kwargs.items():
             if key not in _PAGE_MUTABLE:
                 raise ValueError(f"Cannot update field '{key}'")
@@ -109,6 +111,9 @@ async def update_page(page_id: uuid.UUID, actor=None, **kwargs) -> Page:
                 if existing.scalar_one_or_none() is not None:
                     raise user_error(ValueError, "Page with slug '{slug}' already exists", slug=value)
             setattr(page, key, value)
+        if page.slug != old_slug:
+            # simplify: only the page's own links follow; another page linking here keeps the old URL.
+            page.content = page.content.replace(page_files_prefix(old_slug), page_files_prefix(page.slug))
         try:
             await session.commit()
         except IntegrityError as exc:
@@ -131,6 +136,7 @@ async def delete_page(page_id: uuid.UUID, actor=None) -> None:
         slug, title, published = page.slug, page.title, page.published
         await session.delete(page)
         await session.commit()
+    delete_page_files(page_id)
     # Audited after the fact: the row is gone, so record what it was.
     from not_dot_net.backend.audit import log_audit
 

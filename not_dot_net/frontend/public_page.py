@@ -1,9 +1,41 @@
 """Public page route — renders markdown pages inside the app UI."""
 
+import mimetypes
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from nicegui import ui
 
-from not_dot_net.backend.page_service import get_page
+from not_dot_net.backend.page_files import page_file_path
+from not_dot_net.backend.page_service import MANAGE_PAGES, get_page
+from not_dot_net.backend.permissions import has_permissions
+from not_dot_net.backend.users import current_active_user_optional
 from not_dot_net.frontend.i18n import apply_client_locale, t
+
+
+page_files_router = APIRouter()
+
+
+@page_files_router.get("/pages/{slug}/files/{name}")
+async def serve_page_file(slug: str, name: str, viewer=Depends(current_active_user_optional)):
+    """Whoever sees the page sees its files: anyone for a published page,
+    page managers for a draft."""
+    page = await get_page(slug)
+    if page is None or not (page.published or await has_permissions(viewer, MANAGE_PAGES)):
+        raise HTTPException(status_code=404)
+    try:
+        path = page_file_path(page.id, name)
+    except ValueError:
+        raise HTTPException(status_code=404)
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    return FileResponse(
+        path, media_type=media_type, filename=name,
+        # Only PDFs open in the browser: an .html attachment rendered inline would run in our origin.
+        content_disposition_type="inline" if media_type == "application/pdf" else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-cache"},
+    )
 
 
 def public_header(*, home_button: bool) -> None:

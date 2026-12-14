@@ -603,9 +603,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "age": "Age",
         # Import/Export
         "import_export": "Import / export",
-        "import_export_help": "Export pages and bookable resources as JSON, or import from a file.",
+        "import_export_help": "Export pages and bookable resources as JSON, or import from a file: a JSON export, or a .zip bundle of pages with their files.",
         "export_all": "Export all",
-        "import_file": "Import JSON file",
+        "import_file": "Import JSON or .zip file",
         "import_replace": "Update existing entries",
         "import_replace_help": "When enabled, existing pages (by slug) and resources (by name) are updated. When disabled, they are skipped.",
         "import_invalid_json": "Invalid JSON file",
@@ -1392,9 +1392,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "age": "Ancienneté",
         # Import/Export
         "import_export": "Import / Export",
-        "import_export_help": "Exporter les pages et ressources réservables en JSON, ou importer depuis un fichier.",
+        "import_export_help": "Exporter les pages et ressources réservables en JSON, ou importer depuis un fichier : un export JSON, ou un paquet .zip de pages avec leurs fichiers.",
         "export_all": "Tout exporter",
-        "import_file": "Importer un fichier JSON",
+        "import_file": "Importer un fichier JSON ou .zip",
         "import_replace": "Mettre à jour les entrées existantes",
         "import_replace_help": "Si activé, les pages (par slug) et ressources (par nom) existantes sont mises à jour. Sinon, elles sont ignorées.",
         "import_invalid_json": "Fichier JSON invalide",

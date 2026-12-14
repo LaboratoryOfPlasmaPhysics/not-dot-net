@@ -14,9 +14,13 @@ from not_dot_net.frontend.admin_settings import _handle_import_upload
 @dataclass
 class FakeFileUpload:
     _data: bytes
+    name: str = "import.json"
 
     async def json(self, encoding: str = "utf-8"):
         return json.loads(self._data.decode(encoding))
+
+    async def read(self):
+        return self._data
 
 
 @dataclass
@@ -96,3 +100,32 @@ async def test_import_upload_summarizes_missing_result_counters(ui_mocks):
     message = ui_mocks.notify.call_args.args[0]
     assert message == "resources: 0 created, 0 updated, 0 skipped"
     assert ui_mocks.notify.call_args.kwargs["color"] == "positive"
+
+
+async def test_import_upload_takes_a_zip_bundle_with_files(ui_mocks, tmp_path, monkeypatch):
+    import io
+    import zipfile
+    from not_dot_net.backend.data_io import export_pages
+
+    monkeypatch.setenv("NDN_DATA_DIR", str(tmp_path))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("bundle.json", json.dumps({
+            "version": 1,
+            "pages": [{"slug": "doc", "title": "Doc", "content": "x"}],
+            "files": [{"page": "doc", "name": "a.pdf", "source_url": ""}],
+        }))
+        zf.writestr("files/doc/a.pdf", b"%PDF")
+    event = FakeUploadEvent(file=FakeFileUpload(buf.getvalue(), name="bundle.zip"))
+
+    await _handle_import_upload(event, replace=False, user=ADMIN)
+
+    assert [p["slug"] for p in await export_pages()] == ["doc"]
+    message = ui_mocks.notify.call_args.args[0]
+    assert "files: 1 stored, 0 skipped, 0 pages relinked" in message
+
+
+async def test_import_upload_rejects_a_broken_zip(ui_mocks):
+    event = FakeUploadEvent(file=FakeFileUpload(b"not a zip", name="bundle.zip"))
+    await _handle_import_upload(event, replace=False, user=ADMIN)
+    assert "negative" in str(ui_mocks.notify.call_args)

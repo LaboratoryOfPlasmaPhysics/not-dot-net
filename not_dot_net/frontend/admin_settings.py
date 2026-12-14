@@ -1,6 +1,7 @@
 """Admin settings page — auto-generated forms from config registry."""
 
 import json
+import zipfile
 import logging
 from enum import Enum
 from typing import get_args, get_origin
@@ -11,7 +12,7 @@ from yaml import safe_dump, safe_load
 
 from not_dot_net.backend.app_config import get_registry
 from not_dot_net.backend.audit import log_audit
-from not_dot_net.backend.data_io import export_all, import_all
+from not_dot_net.backend.data_io import export_all, import_all, import_zip
 from not_dot_net.backend.personnel_import import import_personnel, parse_clean_csv_text
 from not_dot_net.backend.permissions import SUPERUSER_ONLY_SECTIONS, check_settings_access, is_superuser_now
 from not_dot_net.frontend.admin_email_templates import render as render_email_templates
@@ -324,34 +325,56 @@ def _render_import_export(user):
         label=t("import_file"),
         on_upload=handle_upload,
         auto_upload=True,
-    ).props("accept=.json").classes("w-full max-w-md")
+    ).props("accept=.json,.zip").classes("w-full max-w-md")
 
 
-async def _handle_import_upload(e, *, replace: bool, user):
+def _summary_line(entity: str, counts: dict) -> str:
+    if entity == "files":
+        return (f"files: {counts['stored']} stored, {counts['skipped']} skipped, "
+                f"{len(counts['relinked_pages'])} pages relinked")
+    return (f"{entity}: {counts.get('created', 0)} created, "
+            f"{counts.get('updated', 0)} updated, {counts.get('skipped', 0)} skipped")
+
+
+async def _import_zip_upload(e, *, replace: bool, user) -> dict | None:
+    try:
+        return await import_zip(await e.file.read(), replace=replace, actor=user)
+    except (zipfile.BadZipFile, KeyError, ValueError) as exc:
+        logger.warning("Import: invalid bundle: %s", exc)
+        ui.notify(t("import_invalid_json"), color="negative")
+        return None
+
+
+async def _import_json_upload(e, *, replace: bool, user) -> dict | None:
     try:
         data = await e.file.json()
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
         logger.warning("Import: invalid JSON: %s", exc)
         ui.notify(t("import_invalid_json"), color="negative")
-        return
+        return None
     if not isinstance(data, dict):
         logger.warning("Import: invalid JSON root type: %s", type(data).__name__)
         ui.notify(t("import_invalid_json"), color="negative")
-        return
+        return None
+    return await import_all(data, replace=replace, actor=user)
+
+
+async def _handle_import_upload(e, *, replace: bool, user):
+    """A .zip is a bundle with page files (data_io.import_zip); anything else is JSON."""
+    is_zip = e.file.name.lower().endswith(".zip")
     try:
-        result = await import_all(data, replace=replace, actor=user)
+        result = await (_import_zip_upload if is_zip else _import_json_upload)(e, replace=replace, user=user)
     except Exception:
         logger.exception("Import failed")
         ui.notify(t("import_failed"), color="negative")
         return
+    if result is None:
+        return
     if not result:
         ui.notify(t("import_nothing"), color="warning")
         return
-    ui.notify("; ".join(
-        f"{entity}: {c.get('created', 0)} created, "
-        f"{c.get('updated', 0)} updated, {c.get('skipped', 0)} skipped"
-        for entity, c in result.items()
-    ), color="positive", multi_line=True)
+    ui.notify("; ".join(_summary_line(entity, c) for entity, c in result.items()),
+              color="positive", multi_line=True)
     await log_audit(
         "settings", "import",
         actor_id=user.id, actor_email=user.email,
