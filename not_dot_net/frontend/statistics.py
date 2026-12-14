@@ -44,6 +44,9 @@ async def render(user):
             labels = (await field_options(VOCABULARY_BY_DIMENSION[state["by"]], get_locale())).options
             table_box.clear()
             with table_box:
+                if not table.rows:
+                    # Counts come from employment periods, not from the directory (UX-17).
+                    ui.label(t("stats_no_periods")).classes("text-grey-8")
                 _table(table, labels, state["mode"])
 
     await refresh()

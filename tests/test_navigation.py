@@ -68,3 +68,15 @@ async def test_new_request_is_a_button_on_the_dashboard(user: UiUser):
     await user.open("/")
     await user.should_see("New request")
     assert "new_request" not in _bar_tabs(user)
+
+
+async def test_the_admin_button_keeps_its_size_in_an_admin_place(user: UiUser):
+    """UX-10: "ADMINISTRATION · JOURNAL D'AUDIT" squeezed the tabs into scroll
+    arrows in French. The button stays "Admin"; the place is marked in the menu."""
+    await _log_in(user, "nav-fixed@test.com", superuser=True)
+    await user.open("/?tab=audit")
+    await user.should_see("Admin")
+    button = next(e for e in user.find(kind=ui.button).elements if e.props.get("icon") == "admin_panel_settings")
+    assert button.text == "Admin"
+    active = [e for e in user.find(kind=ui.menu_item).elements if e.props.get("active")]
+    assert len(active) == 1 and any(isinstance(d, ui.label) and d.text == "Audit log" for d in active[0].descendants())

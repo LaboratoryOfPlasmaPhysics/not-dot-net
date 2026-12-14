@@ -317,11 +317,11 @@ def setup():
                           style="display:flex; flex-direction:column; gap:12px; width:100%;">
                         <input type="hidden" name="redirect_to" value="{html_escape(safe_dest)}">
                         <label>{t("email_or_username")}
-                            <input name="username" type="text"
+                            <input name="username" type="text" autofocus autocomplete="username"
                                    style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;">
                         </label>
                         <label>{t("password")}
-                            <input name="password" type="password"
+                            <input name="password" type="password" autocomplete="current-password"
                                    style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;">
                         </label>
                         <button type="submit"

@@ -199,6 +199,9 @@ async def _render_floorplan(container, user: User):
                 for p in plans:
                     ui.tab(name=str(p.id), label=p.name)
             tabs.value = str(state["selected"].id)
+        else:
+            # With no switcher the name was shown nowhere, next to a Delete button (UX-18).
+            ui.label(plans[0].name).classes("text-h6 mb-1").mark("floorplan-name")
 
         if is_admin:
             with ui.row().classes("gap-2 mb-2"):
@@ -287,7 +290,9 @@ async def _render_plan_area(plan_area, state, user, is_admin):
                     state["place_mode"] = e.value
                     leaflet.set_mode(e.value)
 
-                ui.toggle(mode_options, value=state.get("place_mode", "off"), on_change=on_mode_change)
+                with ui.row().classes("items-center gap-2"):
+                    ui.label(t("floorplan_edit_mode")).classes("text-sm")
+                    ui.toggle(mode_options, value=state.get("place_mode", "off"), on_change=on_mode_change)
 
             with ui.row().classes("items-center gap-2 mt-1"):
                 kind_labels = _pin_kind_select_options()

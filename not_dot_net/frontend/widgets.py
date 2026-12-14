@@ -8,6 +8,29 @@ from nicegui import ui
 from not_dot_net.frontend.i18n import t
 
 
+def activatable(element, on_activate, *, keys_on_self: bool = False):
+    """Tab reaches it, Enter or Space activates it, screen readers call it a button (UX-5).
+
+    `keys_on_self` when the element holds inputs of its own: Enter typed in
+    them must not bubble up and toggle it."""
+    suffix = ".self" if keys_on_self else ""
+    element.props("tabindex=0 role=button")
+    element.on("click", on_activate)
+    element.on(f"keydown.enter{suffix}", on_activate)
+    element.on(f"keydown.space.prevent{suffix}", on_activate)
+    return element
+
+
+def date_input(label: str, value: str = "") -> ui.input:
+    """A date field with a calendar; the text stays editable as YYYY-MM-DD."""
+    with ui.input(label=label, value=value).props("outlined dense") as inp:
+        with ui.menu().props("no-parent-event") as menu:
+            ui.date(on_change=lambda e: (inp.set_value(e.value), menu.close()))
+        with inp.add_slot("append"):
+            ui.icon("edit_calendar").on("click", menu.open).classes("cursor-pointer")
+    return inp
+
+
 def one_at_a_time(refresh):
     """Make overlapping calls of a page refresh run one after the other.
 

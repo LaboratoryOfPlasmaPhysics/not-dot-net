@@ -88,3 +88,21 @@ async def test_a_single_date(user: UiUser):
     user.find(marker="stats-from").elements.pop().set_value(f"{THIS_YEAR - 1}-01-01")
     user.find(marker="stats-to").elements.pop().set_value(f"{THIS_YEAR - 1}-01-01")
     await _wait_for_count(user, "Total people", "period", 0)
+
+
+async def test_with_no_employment_period_the_page_says_where_they_come_from(user: UiUser):
+    """UX-17: 100 people in the directory and Statistics all zeros, no hint why."""
+    from not_dot_net.frontend.i18n import t
+    async with session_scope() as session:
+        admin = User(id=uuid.uuid4(), email="stats-empty@test.com", hashed_password="x",
+                     is_active=True, is_superuser=True)
+        session.add(admin)
+        await session.commit()
+        await session.refresh(admin)
+
+    @ui.page("/_stats_empty")
+    async def page():
+        await render(admin)
+
+    await user.open("/_stats_empty")
+    await user.should_see(t("stats_no_periods"))

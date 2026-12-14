@@ -13,6 +13,7 @@ from not_dot_net.backend.auth.ldap import (
     LdapModifyError, ldap_config, ldap_set_account_enabled,
 )
 from not_dot_net.backend.db import AuthMethod, User, session_scope
+from not_dot_net.backend.roles import roles_config
 from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.backend.vocabularies import field_options
 from not_dot_net.frontend.i18n import format_datetime, get_locale, t
@@ -141,13 +142,13 @@ def _format_logon(dt: datetime | None) -> str:
     return format_datetime(dt) if dt is not None else "—"
 
 
-def _user_to_row(u: User, status_labels: dict[str, str]) -> dict:
+def _user_to_row(u: User, status_labels: dict[str, str], role_labels: dict[str, str]) -> dict:
     return {
         "_id": str(u.id),
         "name": u.full_name or "—",
         "email": u.email,
         "auth_method": u.auth_method.value if hasattr(u.auth_method, "value") else str(u.auth_method),
-        "role": u.role or "",
+        "role": role_labels.get(u.role, u.role) if u.role else "",
         "is_superuser": u.is_superuser,
         "is_active": u.is_active,
         "employment_status": status_labels.get(u.employment_status, u.employment_status) or "",
@@ -178,7 +179,7 @@ async def render(current_user: User):
         ui.label(t("forbidden")).classes("text-negative")
         return
 
-    state = {"users": [], "spec": UserFilter(), "status_labels": {}}
+    state = {"users": [], "spec": UserFilter(), "status_labels": {}, "role_labels": {}}
 
     with ui.row().classes("items-center gap-2 w-full mb-2"):
         search = ui.input(placeholder=t("search_placeholder")).props(
@@ -217,11 +218,13 @@ async def render(current_user: User):
     async def reload():
         state["users"] = await _load_all_users()
         state["status_labels"] = (await field_options("employment_statuses", get_locale())).options
+        state["role_labels"] = {key: role.label for key, role in (await roles_config.get()).roles.items()}
         refresh_rows()
 
     def refresh_rows():
         """Update rows in place: rebuilding the table would drop the selection."""
-        table.rows = [_user_to_row(u, state["status_labels"]) for u in filter_users(state["users"], state["spec"])]
+        table.rows = [_user_to_row(u, state["status_labels"], state["role_labels"])
+                      for u in filter_users(state["users"], state["spec"])]
         summary.set_text(t("user_count", shown=len(table.rows), total=len(state["users"])))
 
     async def bulk(enabling: bool):

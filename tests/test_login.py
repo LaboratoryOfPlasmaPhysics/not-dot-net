@@ -87,3 +87,13 @@ def test_session_lifetime_covers_a_workday():
 
     assert cookie_transport.cookie_max_age >= 12 * 3600
     assert get_jwt_strategy().lifetime_seconds == cookie_transport.cookie_max_age
+
+
+async def test_the_username_field_has_focus_and_password_managers_can_fill_it(user: User) -> None:
+    """UX-22: the page loaded with focus on the body; you had to click the field."""
+    from nicegui import ui as _ui
+    await user.open("/login")
+    form = next(e for e in user.find(kind=_ui.html).elements if 'name="username"' in e.content)
+    username = form.content.split('name="username"')[1].split(">")[0]
+    assert "autofocus" in username and 'autocomplete="username"' in username
+    assert 'autocomplete="current-password"' in form.content

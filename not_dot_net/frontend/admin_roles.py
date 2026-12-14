@@ -72,15 +72,15 @@ async def _render_roles(container, user):
                 key = new_key.value.strip().lower()
                 label = new_label.value.strip()
                 if not key or not label:
-                    ui.notify("Key and label required", color="negative")
+                    ui.notify(t("role_key_label_required"), color="negative")
                     return
                 cfg_now = await roles_config.get()
                 if key in cfg_now.roles:
-                    ui.notify(f"Role '{key}' already exists", color="negative")
+                    ui.notify(t("role_exists", key=key), color="negative")
                     return
                 cfg_now.roles[key] = RoleDefinition(label=label, permissions=[])
                 await roles_config.set(cfg_now)
-                ui.notify(f"Role '{key}' created", color="positive")
+                ui.notify(t("role_created", key=key), color="positive")
                 await _render_roles(container, user)
 
             ui.button(t("add"), icon="add", on_click=add_role).props("flat color=primary")

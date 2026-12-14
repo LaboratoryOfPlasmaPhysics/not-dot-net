@@ -30,7 +30,7 @@ from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.backend.vocabularies import resolve_terms
 from not_dot_net.frontend.i18n import t
 from not_dot_net.frontend.errors import notify_error
-from not_dot_net.frontend.widgets import as_date_range, confirm_dialog, one_at_a_time, options_with
+from not_dot_net.frontend.widgets import activatable, as_date_range, confirm_dialog, one_at_a_time, options_with
 
 RESOURCE_TYPES = ["desktop", "laptop", "office"]
 
@@ -469,7 +469,7 @@ async def _load_active_users() -> list[User]:
 
 async def _resource_card(outer_container, res, user, is_admin, state,
                          is_available=True, booked_by=None, book_range=None):
-    with ui.card().classes("cursor-pointer q-py-sm q-px-md") as card:
+    with ui.card().classes("cursor-pointer q-py-sm q-px-md").mark("resource-card") as card:
         with ui.row().classes("items-center justify-between w-full"):
             with ui.column().classes("gap-0"):
                 with ui.row().classes("items-center gap-2"):
@@ -517,7 +517,7 @@ async def _resource_card(outer_container, res, user, is_admin, state,
                     outer_container, r, user, is_admin, book_range=book_range,
                 )
 
-        card.on("click", toggle)
+        activatable(card, toggle, keys_on_self=True)
 
 
 async def _render_resource_detail(outer_container, res, user, is_admin, book_range=None):
@@ -639,7 +639,7 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
                 s = date.fromisoformat(default_range["from"])
                 e = date.fromisoformat(default_range["to"]) + timedelta(days=1)
             except (ValueError, KeyError):
-                ui.notify("Invalid date range", color="negative")
+                ui.notify(t("invalid_date"), color="negative")
                 return
             try:
                 await create_booking(

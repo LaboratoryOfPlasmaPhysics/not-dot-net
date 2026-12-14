@@ -1,4 +1,5 @@
 import asyncio
+import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date
@@ -24,7 +25,7 @@ from not_dot_net.backend.schemas import UserUpdate
 from not_dot_net.backend.users import current_active_user_optional, get_user_manager
 from not_dot_net.frontend.i18n import format_datetime, get_locale, t
 from not_dot_net.frontend.errors import notify_error
-from not_dot_net.frontend.widgets import confirm_dialog, options_with, show_password_once
+from not_dot_net.frontend.widgets import activatable, confirm_dialog, date_input, options_with, show_password_once
 from not_dot_net.backend.permissions import (
     MANAGE_ROLES, check_permission, has_permissions, permission,
 )
@@ -297,11 +298,20 @@ def _format_duration(person: User) -> str:
     delta = today - person.start_date
     years = delta.days // 365
     if years >= 1:
-        return f"{t('since')} {person.start_date} ({years}y)"
+        return f"{t('since')} {person.start_date} ({t('years_short', n=years)})"
     months = delta.days // 30
     if months >= 1:
         return f"{t('since')} {person.start_date} ({t('months_short', n=months)})"
     return f"{t('since')} {person.start_date}"
+
+
+def _dial_href(phone: str) -> str:
+    return "tel:" + re.sub(r"[^\d+]", "", phone)
+
+
+def _phone_link(phone: str):
+    # The link sits in the card header: its click must dial, not also toggle the card.
+    return ui.link(phone, _dial_href(phone)).on("click.stop", js_handler="() => {}")
 
 
 def _person_card(person: User, current_user: User, state: dict, photo_size: int | None = None):
@@ -312,13 +322,15 @@ def _person_card(person: User, current_user: User, state: dict, photo_size: int 
             person.team or "", person.office or "",
             person.title or "", person.employment_status or "",
             person.company or "",
+            person.phone or "", _dial_href(person.phone or ""),
         ]
     )
 
     with ui.card() as card:
         card._person_search_text = search_text
 
-        header = ui.row().classes("items-center gap-3 cursor-pointer w-full")
+        header = ui.row().classes("items-center gap-3 cursor-pointer w-full").mark("person-card-header")
+        header.props("aria-expanded=false")
         with header:
             if photo_size:
                 ui.image(photo_url(person.id, photo_size)).classes(
@@ -339,6 +351,8 @@ def _person_card(person: User, current_user: User, state: dict, photo_size: int 
                     ui.label(person.company).classes("text-sm text-gray-500")
                 if person.office:
                     ui.label(f"{t('office')} {person.office}").classes("text-sm text-gray-500")
+                if person.phone:
+                    _phone_link(person.phone).classes("text-sm")
                 duration = _format_duration(person)
                 if duration:
                     ui.label(duration).classes("text-xs text-gray-400")
@@ -347,19 +361,25 @@ def _person_card(person: User, current_user: User, state: dict, photo_size: int 
         detail_container.set_visibility(False)
         state["details"][person.id] = detail_container
 
+        headers = state.setdefault("headers", {})
+        headers[person.id] = header
+
         async def toggle_expand():
             currently_expanded = state["expanded_id"]
             if currently_expanded == person.id:
                 detail_container.set_visibility(False)
                 state["expanded_id"] = None
+                header.props("aria-expanded=false")
             else:
                 if currently_expanded and currently_expanded in state["details"]:
                     state["details"][currently_expanded].set_visibility(False)
+                    headers[currently_expanded].props("aria-expanded=false")
                 detail_container.set_visibility(True)
                 state["expanded_id"] = person.id
+                header.props("aria-expanded=true")
                 await _render_detail(detail_container, person, current_user, state)
 
-        header.on("click", toggle_expand)
+        activatable(header, toggle_expand)
         state["toggles"][person.id] = toggle_expand
 
 
@@ -371,8 +391,12 @@ async def _render_detail(container, person: User, current_user: User, state: dic
     with container:
         ui.separator()
         if person.phone:
-            ui.label(f"{t('phone')}: {person.phone}").classes("text-sm")
-        ui.label(f"{t('email')}: {person.email}").classes("text-sm")
+            with ui.row().classes("items-center gap-1"):
+                ui.label(f"{t('phone')}:").classes("text-sm")
+                _phone_link(person.phone).classes("text-sm")
+        with ui.row().classes("items-center gap-1"):
+            ui.label(f"{t('email')}:").classes("text-sm")
+            ui.link(person.email, f"mailto:{person.email}").classes("text-sm")
         if person.company:
             ui.label(f"{t('company')}: {person.company}").classes("text-sm")
         if person.employment_status:
@@ -423,7 +447,7 @@ async def _render_detail(container, person: User, current_user: User, state: dic
         if is_admin and not is_own:
             display = person.full_name or person.email
             with ui.dialog() as confirm_dialog, ui.card():
-                ui.label(t("confirm_delete", name=display))
+                ui.label(t("confirm_delete_person", name=display)).classes("max-w-md")
                 with ui.row():
                     ui.button(t("cancel"), on_click=confirm_dialog.close).props("flat")
 
@@ -461,14 +485,25 @@ async def _render_detail(container, person: User, current_user: User, state: dic
 
 
 async def _render_edit(container, person: User, current_user: User, state: dict):
+    """The edit form opens in a dialog (UX-11): room for it, and a persistent
+    dialog can't be left for another tab, whose refresh dropped the half-typed edit."""
     # The card's copy is stale and has no photo bytes.
     person = await _load_person(person.id)
     if person is None:
         return
+    with ui.dialog().props("persistent") as dialog, ui.card().classes("w-full max-w-2xl") as body:
+        pass
+
+    async def done():
+        dialog.close()
+        updated = await _load_person(person.id) or person
+        await _render_detail(container, updated, current_user, state)
+
+    dialog.open()
     is_ldap = person.auth_method == AuthMethod.LDAP and person.ldap_dn
     if not is_ldap:
-        await _render_edit_form(container, person, current_user, state,
-                                ad_writable=None, stored_conn=None)
+        await _render_edit_form(body, person, current_user, state,
+                                ad_writable=None, stored_conn=None, on_done=done)
         return
 
     from not_dot_net.backend.auth.ldap import get_user_connection, _query_writable_attributes
@@ -483,9 +518,9 @@ async def _render_edit(container, person: User, current_user: User, state: dict)
             probe_failed = True
             writable = set()
 
-    await _render_edit_form(container, person, current_user, state,
+    await _render_edit_form(body, person, current_user, state,
                             ad_writable=writable, stored_conn=conn,
-                            ad_probe_failed=probe_failed)
+                            ad_probe_failed=probe_failed, on_done=done)
 
 
 def _prompt_ad_credentials_then_save(person, current_user, save_callback):
@@ -643,7 +678,7 @@ def _is_ad_writable(field_name: str, ad_writable: set[str] | None) -> bool:
 
 async def _render_edit_form(container, person: User, current_user: User, state: dict,
                             *, ad_writable: set[str] | None, stored_conn=None,
-                            ad_probe_failed: bool = False):
+                            ad_probe_failed: bool = False, on_done):
     container.clear()
     is_admin = await has_permissions(current_user, "manage_users")
     is_own = person.id == current_user.id
@@ -660,34 +695,42 @@ async def _render_edit_form(container, person: User, current_user: User, state: 
         fields = {}
         readonly_fields: set[str] = set()
 
-        def _add_field(name, label, value, *, readonly=False):
-            widget = ui.input(label, value=value).props("outlined dense")
+        def _add(name, widget, *, readonly=False):
             if readonly or not _is_ad_writable(name, ad_writable):
                 widget.props("readonly")
                 widget.classes("opacity-60")
                 readonly_fields.add(name)
-            fields[name] = widget
+            fields[name] = widget.classes("w-full").mark(f"profile-{name}")
+
+        def _add_field(name, label, value, *, readonly=False):
+            _add(name, ui.input(label, value=value).props("outlined dense"), readonly=readonly)
+
+        def _add_choice(name, label, options, value):
+            # The vocabulary, so one typo can't split a team in Statistics (UX-11).
+            _add(name, ui.select(options_with(options, value) if value else options, value=value or None,
+                                 label=label, clearable=True).props("outlined dense stack-label"))
 
         if is_admin:
+            from not_dot_net.backend.vocabularies import field_options
+            teams = (await field_options("teams", get_locale())).options
+            statuses, _ = await _tenure_options(get_locale())
             _add_field("full_name", t("full_name"), person.full_name or "")
             _add_field("email", t("email"), person.email)
-            _add_field("team", t("team"), person.team or "")
+            _add_choice("team", t("team"), teams, person.team)
             _add_field("title", t("title"), person.title or "")
-            _add_field("employment_status", t("status"), person.employment_status or "")
-            _add_field("start_date", t("start_date"),
-                       str(person.start_date) if person.start_date else "")
-            _add_field("end_date", t("end_date"),
-                       str(person.end_date) if person.end_date else "")
+            _add_choice("employment_status", t("status"), statuses, person.employment_status)
+            _add("start_date", date_input(t("start_date"), str(person.start_date) if person.start_date else ""))
+            _add("end_date", date_input(t("end_date"), str(person.end_date) if person.end_date else ""))
 
         if await has_permissions(current_user, MANAGE_ROLES):
             from not_dot_net.backend.roles import roles_config
             roles_cfg = await roles_config.get()
-            role_options = sorted(roles_cfg.roles.keys())
+            # Labels, not keys ("director") (UX-20).
+            role_options = {key: role.label for key, role in sorted(roles_cfg.roles.items())}
             current_role = person.role or ""
-            if current_role and current_role not in role_options:
-                role_options = sorted(role_options + [current_role])
             role_select = ui.select(
-                role_options, value=current_role or None, label=t("role"),
+                options_with(role_options, current_role) if current_role else role_options,
+                value=current_role or None, label=t("role"),
             ).props("outlined dense stack-label clearable").classes("w-full")
             fields["role"] = role_select
 
@@ -810,6 +853,7 @@ async def _render_edit_form(container, person: User, current_user: User, state: 
             diff = compute_update_diff(current, submitted)
             if not diff:
                 ui.notify(t("saved"), color="positive")
+                await on_done()
                 return
 
             try:
@@ -857,24 +901,15 @@ async def _render_edit_form(container, person: User, current_user: User, state: 
                 detail=f"fields={','.join(diff.keys())}",
                 metadata={"changes": changes},
             )
-            await _finish_save(container, person, current_user, state)
+            ui.notify(t("saved"), color="positive")
+            await on_done()
 
         async def save():
             await _do_save(stored_conn)
 
-        with ui.row():
-            ui.button(t("save"), on_click=save).props("flat dense color=primary")
-
-            async def do_cancel():
-                await _render_detail(container, person, current_user, state)
-
-            ui.button(t("cancel"), on_click=do_cancel).props("flat dense")
-
-
-async def _finish_save(container, person, current_user, state):
-    ui.notify(t("saved"), color="positive")
-    updated = await _load_person(person.id) or person
-    await _render_detail(container, updated, current_user, state)
+        with ui.row().classes("w-full justify-end gap-2"):
+            ui.button(t("cancel"), on_click=on_done).props("flat")
+            ui.button(t("save"), on_click=save).props("unelevated color=primary")
 
 
 async def _render_tenure_history(parent_container, person: User, current_user: User, is_admin: bool):
@@ -967,8 +1002,8 @@ async def _tenure_add_dialog(person: User, current_user: User, on_refresh):
         status_input = ui.select(status_opts, label=t("status")).props("outlined dense stack-label")
         employer_input = ui.select(employer_opts, label=t("employer")).props("outlined dense stack-label")
         team_input = await _team_select()
-        start_input = ui.input(t("start_date"), placeholder="YYYY-MM-DD").props("outlined dense stack-label")
-        end_input = ui.input(t("end_date"), placeholder=t("date_placeholder_optional")).props("outlined dense stack-label")
+        start_input = date_input(t("start_date")).props("stack-label")
+        end_input = date_input(t("end_date")).props(f'stack-label placeholder="{t("date_placeholder_optional")}"')
         notes_input = ui.input(t("tenure_notes")).props("outlined dense stack-label")
 
         async def save():
@@ -1028,8 +1063,8 @@ async def _tenure_edit_dialog(tenure_id, person: User, current_user: User, on_re
             options_with(employer_opts, tenure.employer), value=tenure.employer, label=t("employer"),
         ).props("outlined dense stack-label")
         team_input = await _team_select(tenure.team)
-        start_input = ui.input(t("start_date"), value=str(tenure.start_date)).props("outlined dense stack-label")
-        end_input = ui.input(t("end_date"), value=str(tenure.end_date) if tenure.end_date else "").props("outlined dense stack-label")
+        start_input = date_input(t("start_date"), str(tenure.start_date)).props("stack-label")
+        end_input = date_input(t("end_date"), str(tenure.end_date) if tenure.end_date else "").props("stack-label")
         notes_input = ui.input(t("tenure_notes"), value=tenure.notes or "").props("outlined dense stack-label")
 
         async def save():

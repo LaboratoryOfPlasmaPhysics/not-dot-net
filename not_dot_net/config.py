@@ -21,6 +21,7 @@ class FieldConfig(BaseModel):
     encrypted: bool = False
     half_width: bool = False
     visible_when: dict[str, Any] | None = None
+    help: str = ""  # hint under the input: an i18n key, or plain text
 
 
 def is_field_visible(field: FieldConfig, data: dict) -> bool:

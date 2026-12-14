@@ -469,15 +469,18 @@ async def _render_actionable(container, user: User):
                     None,
                 )
 
-                with ui.card().classes(
-                    "cursor-pointer q-py-sm q-px-md hover:shadow-lg transition-shadow"
+                # A real link: Tab reaches it and a middle-click opens it in a new tab (UX-5).
+                with ui.link(target=f"/workflow/request/{req.id}").classes("block").style(
+                    "color: inherit; text-decoration: none"
+                ), ui.card().classes(
+                    "q-py-sm q-px-md hover:shadow-lg transition-shadow"
                 ).style(
                     _urgency_card_style(
                         age,
                         dash_cfg.urgency_fresh_days,
                         dash_cfg.urgency_aging_days,
                     )
-                ).on("click", lambda _, r=req: ui.navigate.to(f"/workflow/request/{r.id}")):
+                ):
                     # Header: target + urgency
                     with ui.row().classes("items-center justify-between w-full"):
                         with ui.column().classes("gap-0"):
@@ -493,7 +496,7 @@ async def _render_actionable(container, user: User):
 
                     # People
                     with ui.column().classes("gap-0 mt-2"):
-                        ui.label(f"{t('requested_by')}: {requester}").classes(
+                        ui.label(t("requested_by_name", name=requester)).classes(
                             "text-xs text-grey-8"
                         )
                         if last_event:

@@ -865,6 +865,10 @@ class WorkflowEditorDialog:
                     lambda e, i=idx, w=wf_key, sk=step_key:
                         self._safe_field_rename(w, sk, i, e.value)
                 )
+            ui.input(t("field_help"), value=field.help,
+                     on_change=lambda e, i=idx, w=wf_key, sk=step_key:
+                         self.set_field_attr(w, sk, i, "help", e.value)
+                     ).props("dense outlined stack-label").classes("w-full")
             ui.select(org_keys, value=field.options_key, label=t("field_options_key"),
                       on_change=lambda e, i=idx, w=wf_key, sk=step_key:
                           self.set_field_attr(w, sk, i, "options_key", e.value)

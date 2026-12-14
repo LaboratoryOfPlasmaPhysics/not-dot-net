@@ -106,6 +106,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "cancel": "Cancel",
         "saved": "Saved",
         "confirm_delete": "Delete {name}?",
+        "confirm_delete_person": "Delete {name} permanently? Their bookings are erased and they disappear from request history. If they left the lab, give them an end date instead: their history stays in the statistics.",
         "deleted": "Deleted {name}",
         "delete_refused_history": "{name} has employment history, which statistics are built from. Deactivate the account instead; to erase the history, delete their periods first.",
         "confirm_password_to_save_ad": "Enter your password to save changes to Active Directory",
@@ -157,7 +158,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "label": "Label",
         "submit": "Submit",
         # Workflow field labels
-        "contact_email": "Contact email",
+        "contact_email": "Newcomer's personal email",
+        "stats_no_periods": "No employment periods fall in these dates. Counts come from employment periods, not from the directory: finished onboardings record them, and you can add them on each person's card (Employment history) or import them in Settings → Personnel history import.",
+        "contact_email_help": "We'll email them a link to fill in their own details: use an address they read, not yours.",
+        "field_help": "Help under the field (shown to whoever fills it in)",
         "first_name": "First name",
         "last_name": "Last name",
         "address": "Address",
@@ -324,6 +328,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "upload_rejected": "This file was refused. Files must be at most {max_size_mb} MB and in one of these formats: {formats}.",
         "pages_empty": "No pages yet",
         "months_short": "{n}mo",
+        "years_short": "{n}y",
+        "switch_language_confirm": "Switching language reloads the page: what you typed and didn't save will be lost.",
+        "switch_language": "Switch anyway",
+        "requested_by_name": "Requested by: {name}",
+        "role_key_label_required": "A role needs a key and a label.",
+        "role_exists": "A role “{key}” already exists.",
+        "role_created": "Role “{key}” created.",
         "date_placeholder_optional": "YYYY-MM-DD (optional)",
         "withdraw_request": "Withdraw request",
         "confirm_cancel_request": "Withdraw this request? It cannot be reopened.",
@@ -463,7 +474,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "floorplan_deleted": "Floor plan deleted",
         "floorplan_delete_confirm": "Delete this floor plan and all its pins?",
         "floorplan_place_pin_mode": "Place pin",
-        "floorplan_mode_off": "Off",
+        "floorplan_mode_off": "View",
+        "floorplan_edit_mode": "Edit mode",
         "floorplan_draw_zone_mode": "Draw zone",
         "floorplan_edit_shape": "Edit shape",
         "floorplan_finish_edit": "Done",
@@ -860,6 +872,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "cancel": "Annuler",
         "saved": "Enregistré",
         "confirm_delete": "Supprimer {name}\u202f?",
+        "confirm_delete_person": "Supprimer {name} définitivement\u202f? Ses réservations sont effacées et la personne disparaît de l'historique des demandes. Si elle a quitté le labo, donnez-lui plutôt une date de fin\u202f: son historique reste dans les statistiques.",
         "deleted": "{name} supprimé",
         "delete_refused_history": "{name} a un historique de contrats, sur lequel reposent les statistiques. Désactivez plutôt le compte\u202f; pour effacer l'historique, supprimez d'abord ses périodes.",
         "confirm_password_to_save_ad": "Entrez votre mot de passe pour enregistrer les modifications dans l'Active Directory",
@@ -911,7 +924,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "label": "Libellé",
         "submit": "Envoyer",
         # Workflow field labels
-        "contact_email": "E-mail de contact",
+        "contact_email": "E-mail personnel de la personne qui arrive",
+        "stats_no_periods": "Aucune période d'emploi dans ces dates. Les comptes viennent des périodes d'emploi, pas de l'annuaire : les arrivées terminées les enregistrent, et vous pouvez les ajouter sur la fiche de chaque personne (Historique d'emploi) ou les importer dans Réglages → Import de l'historique du personnel.",
+        "contact_email_help": "Nous lui enverrons un lien pour remplir ses informations : indiquez une adresse qu'elle consulte, pas la vôtre.",
+        "field_help": "Aide sous le champ (visible par la personne qui le remplit)",
         "first_name": "Prénom",
         "last_name": "Nom de famille",
         "address": "Adresse",
@@ -1078,6 +1094,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "upload_rejected": "Fichier refusé. Les fichiers doivent faire au plus {max_size_mb} Mo et être dans l'un de ces formats : {formats}.",
         "pages_empty": "Aucune page pour le moment",
         "months_short": "{n} mois",
+        "years_short": "{n} an(s)",
+        "switch_language_confirm": "Changer de langue recharge la page : ce que vous avez saisi sans l'enregistrer sera perdu.",
+        "switch_language": "Changer quand même",
+        "requested_by_name": "Demandé par\u202f: {name}",
+        "role_key_label_required": "Un rôle doit avoir une clé et un libellé.",
+        "role_exists": "Le rôle « {key} » existe déjà.",
+        "role_created": "Rôle « {key} » créé.",
         "date_placeholder_optional": "AAAA-MM-JJ (optionnel)",
         "withdraw_request": "Retirer la demande",
         "confirm_cancel_request": "Retirer cette demande ? Elle ne pourra pas être rouverte.",
@@ -1217,7 +1240,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "floorplan_deleted": "Plan supprimé",
         "floorplan_delete_confirm": "Supprimer ce plan et tous ses points ?",
         "floorplan_place_pin_mode": "Placer un point",
-        "floorplan_mode_off": "Désactivé",
+        "floorplan_mode_off": "Consultation",
+        "floorplan_edit_mode": "Mode d’édition",
         "floorplan_draw_zone_mode": "Dessiner une zone",
         "floorplan_edit_shape": "Modifier la forme",
         "floorplan_finish_edit": "Terminer",
@@ -1279,7 +1303,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "services_docs": "Documentation",
         "services_empty": "Aucun service ne correspond.",
         "services_none": "Aucun service pour l'instant.",
-        "services_none_admin": "Ajoutez-en dans Admin → Paramètres → Services.",
+        "services_none_admin": "Ajoutez-en dans Administration → Paramètres → Services.",
         "back_to_dashboard": "Retour au tableau de bord",
         "open_ad_accounts": "Ouvrir Comptes AD",
         "loading": "Chargement…",
@@ -1665,6 +1689,11 @@ def validate_translations() -> list[str]:
     for problem in problems:
         logger.warning("i18n: %s", problem)
     return problems
+
+
+def t_or_text(text: str) -> str:
+    """Config text that may be an i18n key (translated) or plain text (shown as is)."""
+    return t(text) if text in _ALL_KEYS else text
 
 
 def t(key: str, /, **kwargs) -> str:

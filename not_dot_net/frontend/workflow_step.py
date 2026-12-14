@@ -11,8 +11,8 @@ from not_dot_net.backend.field_definitions import field_definitions_config, reso
 from not_dot_net.backend.vocabularies import resolve_terms, term_label
 from not_dot_net.backend.workflow_uploads import ALLOWED_EXTENSIONS
 from not_dot_net.config import WorkflowStepConfig, step_display
-from not_dot_net.frontend.i18n import DEFAULT_LOCALE, TRANSLATIONS, get_locale, t
-from not_dot_net.frontend.widgets import action_button, confirm_dialog
+from not_dot_net.frontend.i18n import DEFAULT_LOCALE, TRANSLATIONS, get_locale, t, t_or_text
+from not_dot_net.frontend.widgets import action_button, confirm_dialog, date_input
 
 _log = logging.getLogger(__name__)
 
@@ -121,6 +121,13 @@ def _notify_upload_rejected(max_upload_size_mb: int) -> None:
 
 
 async def _render_field(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, width_class):
+    await _render_input(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, width_class)
+    widget = fields.get(field_cfg.name)
+    if getattr(field_cfg, "help", "") and widget is not None:
+        widget.props["hint"] = t_or_text(field_cfg.help)
+
+
+async def _render_input(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, width_class):
     label = t(field_cfg.label) if field_cfg.label else field_cfg.name
     if field_cfg.required:
         label += " *"
@@ -131,13 +138,7 @@ async def _render_field(field_cfg, data, fields, files, on_file_upload, max_uplo
             label=label, value=value
         ).props("outlined dense").classes(width_class)
     elif field_cfg.type == "date":
-        with ui.input(label=label, value=value).props("outlined dense").classes(width_class) as inp:
-            with ui.menu().props("no-parent-event") as menu:
-                with ui.date(on_change=lambda e, i=inp, m=menu: _set_date(i, m, e)):
-                    pass
-            with inp.add_slot("append"):
-                ui.icon("edit_calendar").on("click", menu.open).classes("cursor-pointer")
-        fields[field_cfg.name] = inp
+        fields[field_cfg.name] = date_input(label, value).classes(width_class)
     elif field_cfg.type == "select":
         from not_dot_net.backend.vocabularies import field_options
         spec = await field_options(field_cfg.options_key, get_locale())
@@ -758,6 +759,3 @@ def _collect_data(fields: dict) -> dict:
     }
 
 
-def _set_date(inp, menu, event):
-    inp.value = event.value
-    menu.close()

@@ -25,6 +25,7 @@ from not_dot_net.frontend.dashboard import render as render_dashboard
 from not_dot_net.frontend.user_management import render as render_user_management
 from not_dot_net.frontend.new_request import render as render_new_request
 from not_dot_net.frontend.i18n import SUPPORTED_LOCALES, apply_client_locale, get_locale, set_locale, t
+from not_dot_net.frontend.widgets import confirm_dialog
 
 logger = logging.getLogger("not_dot_net.shell")
 
@@ -149,6 +150,7 @@ class _Navigation:
         self.tabs: ui.tabs | None = None
         self.dashboard_tab: ui.tab | None = None
         self.admin_button: ui.button | None = None
+        self.admin_items: dict[str, ui.menu_item] = {}
         self.drawer: ui.left_drawer | None = None
 
     def placed(self, place: str) -> list[Destination]:
@@ -161,7 +163,7 @@ class _Navigation:
 
     async def on_change(self, e) -> None:
         app.storage.user["active_tab"] = e.value
-        self.label_admin_button(e.value)
+        self.mark_admin_place(e.value)
         refresh = self.refreshers.get(e.value)
         if refresh is None or e.value in self._refreshing:
             return
@@ -171,12 +173,23 @@ class _Navigation:
         finally:
             self._refreshing.discard(e.value)
 
-    def label_admin_button(self, key: str) -> None:
-        """No tab is underlined in an admin place: the button says where you are."""
+    def mark_admin_place(self, key: str) -> None:
+        """No tab is underlined in an admin place: the button is outlined and the
+        place is the active menu item. The label stays "Admin": a growing label
+        squeezed the tabs into scroll arrows in French (UX-10)."""
         if self.admin_button is None:
             return
-        current = next((d for d in self.placed("admin") if d.key == key), None)
-        self.admin_button.set_text(f"{t('admin')} · {t(current.label_key)}" if current else t("admin"))
+        in_admin = key in self.admin_items
+        _toggle_prop(self.admin_button, "outline", in_admin)
+        for item_key, item in self.admin_items.items():
+            _toggle_prop(item, "active", item_key == key)
+
+
+def _toggle_prop(element, prop: str, on: bool) -> None:
+    if on:
+        element.props(prop)
+    else:
+        element.props(remove=prop)
 
 
 def _header(nav: _Navigation, user, logged_in: bool) -> None:
@@ -207,21 +220,48 @@ def _admin_menu(nav: _Navigation) -> None:
     with ui.button(t("admin"), icon="admin_panel_settings").props("flat color=white").classes("gt-xs") as button:
         with ui.menu():
             for d in admin:
-                with ui.menu_item(on_click=lambda key=d.key: nav.go(key)):
+                with ui.menu_item(on_click=lambda key=d.key: nav.go(key)) as item:
                     with ui.row().classes("items-center gap-3 no-wrap"):
                         ui.icon(d.icon)
                         ui.label(t(d.label_key))
+                nav.admin_items[d.key] = item
     nav.admin_button = button
 
 
+# Marks the page once anything is typed: the switch reloads, which would drop it (UX-21).
+_TRACK_TYPING = (
+    "if (!window.ndnTracksTyping) { window.ndnTracksTyping = true;"
+    " document.addEventListener('input', () => { window.ndnTyped = true; }, true); }"
+)
+
+
 def language_toggle() -> None:
-    def on_change(e):
-        set_locale(e.value)
+    ui.run_javascript(_TRACK_TYPING)
+
+    def switch(locale: str) -> None:
+        set_locale(locale)
         ui.run_javascript("window.location.reload()")
 
-    ui.toggle(list(SUPPORTED_LOCALES), value=get_locale(), on_change=on_change).props(
+    async def on_change(e):
+        if e.value == get_locale():
+            return
+        if not await _something_typed():
+            switch(e.value)
+            return
+        toggle.set_value(get_locale())
+        confirm_dialog(t("switch_language_confirm"), lambda locale=e.value: switch(locale),
+                       confirm_label=t("switch_language"), confirm_icon="translate").open()
+
+    toggle = ui.toggle(list(SUPPORTED_LOCALES), value=get_locale(), on_change=on_change).props(
         "unelevated dense color=primary text-color=white toggle-color=white toggle-text-color=primary"
     )
+
+
+async def _something_typed() -> bool:
+    try:
+        return bool(await ui.run_javascript("window.ndnTyped === true", timeout=2))
+    except TimeoutError:
+        return False  # no answer from the browser: nothing to protect we know of
 
 
 def _account_menu(user, logged_in: bool) -> None:
@@ -261,7 +301,7 @@ async def _panels(nav: _Navigation, user, person: Optional[str], initial: str) -
                     result = await result
                 if d.refresh_on_show and result is not None:
                     nav.refreshers[d.key] = result
-    nav.label_admin_button(initial)
+    nav.mark_admin_place(initial)
 
 
 def _badges(nav: _Navigation, user) -> None:
