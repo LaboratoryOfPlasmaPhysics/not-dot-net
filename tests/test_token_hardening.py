@@ -96,3 +96,24 @@ async def test_migration_hashes_links_already_sent(tmp_path):
     with sqlite3.connect(db) as conn:
         stored = conn.execute("SELECT token FROM workflow_request WHERE id = 'r1'").fetchone()[0]
     assert stored == hashlib.sha256(b"old-link").hexdigest()
+
+
+async def test_a_link_gets_a_bounded_number_of_codes():
+    """SR-8: a code could be re-requested every expiry window for the link's
+    whole life, ~14,400 guesses over 30 days. Past the cap, staff must resend."""
+    from datetime import datetime, timedelta, timezone
+    from not_dot_net.backend.verification import MAX_CODES_PER_LINK
+    req, _link = await _start_onboarding_to_newcomer()
+
+    async def expire_current_code():
+        async with session_scope() as session:
+            row = await session.get(WorkflowRequest, req.id)
+            row.code_expires_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=1)
+            await session.commit()
+
+    for _ in range(MAX_CODES_PER_LINK):
+        assert await generate_verification_code(req.id) is not None
+        await expire_current_code()
+
+    with pytest.raises(PermissionError):
+        await generate_verification_code(req.id)

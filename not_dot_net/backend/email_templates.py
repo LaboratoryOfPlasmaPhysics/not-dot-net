@@ -254,6 +254,13 @@ class MailTemplatesConfig(BaseModel):
 
 mail_templates_config = section("mail_templates", MailTemplatesConfig, label="Email Templates")
 
+
+async def save_mail_templates(cfg: MailTemplatesConfig, *, actor) -> None:
+    """The token_link template decides where newcomers are sent: superuser-only (SEC-2)."""
+    from not_dot_net.backend.permissions import check_settings_access
+    await check_settings_access(actor, "mail_templates")
+    await mail_templates_config.set(cfg)
+
 _env = SandboxedEnvironment(autoescape=True)
 _subject_env = SandboxedEnvironment(autoescape=False)
 

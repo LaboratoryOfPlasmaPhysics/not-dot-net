@@ -364,9 +364,7 @@ def _render_file_download(f, field_label, user):
                 return
             from not_dot_net.backend.encrypted_storage import read_encrypted
             try:
-                data, name, ctype = await read_encrypted(
-                    fid, actor_id=user.id, actor_email=user.email,
-                )
+                data, name, ctype = await read_encrypted(fid, actor=user)
             except Exception as e:
                 _log.exception("Encrypted download failed (file %s)", fid)
                 ui.notify(t("download_failed"), color="negative")

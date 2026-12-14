@@ -10,6 +10,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
+from not_dot_net.backend.permissions import check_may_drop_encryption, check_settings_access
 from not_dot_net.backend.app_config import section
 from not_dot_net.backend.workflow_config import workflows_config
 from not_dot_net.config import FieldConfig, FieldRef, WorkflowStepConfig, resolve_field_ref
@@ -64,8 +65,12 @@ class FieldDefinitionInUse(Exception):
         super().__init__(f"field definition '{key}' is used by: {', '.join(usages)}")
 
 
-async def save_field_definition(defn: FieldDefinition) -> None:
+async def save_field_definition(defn: FieldDefinition, *, actor) -> None:
+    await check_settings_access(actor, "field_definitions")
     cfg = await field_definitions_config.get()
+    previous = cfg.definitions.get(defn.key)
+    if previous is not None and previous.encrypted and not defn.encrypted:
+        await check_may_drop_encryption(actor)
     cfg.definitions[defn.key] = defn
     await field_definitions_config.set(cfg)
 
@@ -80,10 +85,28 @@ async def definition_usages(key: str) -> list[str]:
     return usages
 
 
-async def delete_field_definition(key: str) -> None:
+async def delete_field_definition(key: str, *, actor) -> None:
+    await check_settings_access(actor, "field_definitions")
     usages = await definition_usages(key)
     if usages:
         raise FieldDefinitionInUse(key, usages)
     cfg = await field_definitions_config.get()
     cfg.definitions.pop(key, None)
     await field_definitions_config.set(cfg)
+
+
+async def _encryption_by_field(workflows) -> dict[tuple[str, str, str], bool]:
+    defs = await field_definitions_config.get()
+    return {
+        (wf_key, step.key, field.name): field.encrypted
+        for wf_key, wf in workflows.workflows.items()
+        for step in wf.steps
+        for field in await resolve_step_fields(step, cfg=defs)
+    }
+
+
+async def encryption_dropped(old_workflows, new_workflows) -> bool:
+    """Whether a field present in both configs was encrypted and no longer is."""
+    old = await _encryption_by_field(old_workflows)
+    new = await _encryption_by_field(new_workflows)
+    return any(was and not new.get(key, True) for key, was in old.items())

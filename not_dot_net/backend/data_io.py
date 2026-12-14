@@ -146,17 +146,21 @@ async def export_tenures() -> list[dict]:
         return [_serialize_tenure(t, email_map.get(t.user_id, "unknown")) for t in tenures]
 
 
-async def export_all() -> dict:
-    pages, resources, tenures = await asyncio.gather(
-        export_pages(), export_resources(), export_tenures(),
-    )
-    return {
+async def export_all(*, actor) -> dict:
+    """Pages and resources for `manage_settings`; tenures, which are HR
+    history, only if the actor also has `manage_users` (SEC-7)."""
+    from not_dot_net.backend.permissions import check_permission, has_permissions
+    await check_permission(actor, "manage_settings")
+    pages, resources = await asyncio.gather(export_pages(), export_resources())
+    data = {
         "version": 1,
         "exported_at": datetime.now(UTC).isoformat(),
         "pages": pages,
         "resources": resources,
-        "tenures": tenures,
     }
+    if await has_permissions(actor, "manage_users"):
+        data["tenures"] = await export_tenures()
+    return data
 
 
 async def import_pages(data: list[dict], *, replace: bool = False) -> dict[str, int]:
@@ -286,7 +290,8 @@ async def _tenure_starting(session, user_id, start_date) -> UserTenure | None:
 
 
 async def import_all(data: dict, *, replace: bool = False, actor=None) -> dict:
-    """Bulk-import pages, resources and tenures. Requires `manage_settings`."""
+    """Bulk-import pages, resources and tenures. Requires `manage_settings`,
+    and `manage_users` for tenures (SEC-7)."""
     from not_dot_net.backend.permissions import check_permission
     await check_permission(actor, "manage_settings")
     result = {}
@@ -295,5 +300,6 @@ async def import_all(data: dict, *, replace: bool = False, actor=None) -> dict:
     if "resources" in data:
         result["resources"] = await import_resources(data["resources"], replace=replace)
     if "tenures" in data:
+        await check_permission(actor, "manage_users")
         result["tenures"] = await import_tenures(data["tenures"], replace=replace)
     return result

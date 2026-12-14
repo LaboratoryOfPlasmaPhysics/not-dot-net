@@ -63,7 +63,7 @@ async def test_export_resources():
 async def test_export_all_structure():
     await _seed_page()
     await _seed_resource()
-    data = await export_all()
+    data = await export_all(actor=SYSTEM_ACTOR)
     assert data["version"] == 1
     assert "exported_at" in data
     assert len(data["pages"]) == 1
@@ -204,7 +204,7 @@ async def test_import_resources_ignores_immutable_fields_on_replace():
 async def test_import_all_roundtrip():
     await _seed_page(title="P1", slug="p1")
     await _seed_resource(name="R1")
-    exported = await export_all()
+    exported = await export_all(actor=SYSTEM_ACTOR)
     # Clear DB
     async with session_scope() as session:
         from sqlalchemy import delete
@@ -226,7 +226,7 @@ async def test_export_includes_tenures():
         user_id=user.id, status="PhD", employer="CNRS",
         start_date=date(2025, 9, 1), actor=SYSTEM_ACTOR
     )
-    data = await export_all()
+    data = await export_all(actor=SYSTEM_ACTOR)
     assert "tenures" in data
     assert len(data["tenures"]) == 1
     assert data["tenures"][0]["status"] == "PhD"

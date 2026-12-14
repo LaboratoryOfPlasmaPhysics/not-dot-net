@@ -39,7 +39,7 @@ async def test_complete_setup_creates_first_superuser():
 # real client IP, so only the last element is trustworthy ---
 
 
-def _request(headers=None, client_host="192.0.2.9", raw=None):
+def _request(headers=None, client_host="10.244.0.9", raw=None):
     from starlette.datastructures import Headers
 
     raw = raw or [(k.encode(), v.encode()) for k, v in (headers or {}).items()]
@@ -74,8 +74,32 @@ def test_request_ip_single_forwarded_for_element():
 def test_request_ip_falls_back_to_client_host():
     from not_dot_net.backend.audit import request_ip
 
-    assert request_ip(_request()) == "192.0.2.9"
+    assert request_ip(_request()) == "10.244.0.9"
     assert request_ip(None) is None
+
+
+def test_request_ip_ignores_forwarded_for_from_a_direct_client():
+    """SR-3 (review 2026-12-14): only a proxy may tell us who the client is.
+    A client reaching the app directly would otherwise pick its audit IP."""
+    from not_dot_net.backend.audit import request_ip
+
+    direct = _request({"x-forwarded-for": "6.6.6.6"}, client_host="129.104.27.5")
+    assert request_ip(direct) == "129.104.27.5"
+
+
+def test_trusted_proxies_come_from_the_environment(monkeypatch):
+    from not_dot_net.backend import audit
+
+    monkeypatch.setenv("TRUSTED_PROXIES", "129.104.6.0/24")
+    audit._trusted_proxies.cache_clear()
+    try:
+        via_node = _request({"x-forwarded-for": "1.2.3.4"}, client_host="129.104.6.170")
+        via_pod = _request({"x-forwarded-for": "1.2.3.4"}, client_host="10.244.0.9")
+        assert audit.request_ip(via_node) == "1.2.3.4"
+        assert audit.request_ip(via_pod) == "10.244.0.9"
+    finally:
+        monkeypatch.delenv("TRUSTED_PROXIES")
+        audit._trusted_proxies.cache_clear()
 
 
 # --- Socket.IO CORS: [] is engineio's "disable CORS handling entirely";

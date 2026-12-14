@@ -133,16 +133,14 @@ async def store_encrypted(
         raise
 
 
-async def read_encrypted(
-    file_id: uuid.UUID,
-    actor_id: uuid.UUID | str | None = None,
-    actor_email: str | None = None,
-) -> tuple[bytes, str, str]:
-    """Decrypt and return file contents. Logs an audit event.
+async def read_encrypted(file_id: uuid.UUID, *, actor) -> tuple[bytes, str, str]:
+    """Decrypt and return file contents, for `access_personal_data` only. Logs an audit event.
 
     Returns (data, original_filename, content_type).
     """
     from not_dot_net.backend.audit import log_audit
+    from not_dot_net.backend.permissions import check_permission
+    await check_permission(actor, "access_personal_data")
 
     async with session_scope() as session:
         enc_file = await session.get(EncryptedFile, file_id)
@@ -159,8 +157,8 @@ async def read_encrypted(
 
         await log_audit(
             "personal_data", "download",
-            actor_id=actor_id,
-            actor_email=actor_email,
+            actor_id=actor.id,
+            actor_email=actor.email,
             target_type="encrypted_file",
             target_id=file_id,
             detail=f"filename={enc_file.original_filename}",

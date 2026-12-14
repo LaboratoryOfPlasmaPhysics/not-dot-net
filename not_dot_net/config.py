@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
+from urllib.parse import urlparse
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from not_dot_net.backend.app_config import section
@@ -218,6 +220,18 @@ class ServiceEntry(BaseModel):
     icon: str = "apps"
     image: str = ""  # logo/thumbnail URL; replaces the icon tile when set
     tags: list[str] = []
+
+    @field_validator("url", "doc_url", "image")
+    @classmethod
+    def _web_link_only(cls, value: str) -> str:
+        """Opened with the intranet's origin: a `javascript:` link would run in
+        the clicker's session (SEC-9). Whitespace is ignored the way browsers do."""
+        compact = "".join(value.split())
+        if not compact or (compact.startswith("/") and not compact.startswith("//")):
+            return value
+        if urlparse(compact).scheme.lower() in ("http", "https"):
+            return value
+        raise ValueError("must be an http(s) link or a path on this site")
 
     @field_validator("name")
     @classmethod

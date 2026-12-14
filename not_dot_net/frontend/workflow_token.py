@@ -88,7 +88,11 @@ def setup():
             container = ui.column().classes("w-full")
 
             async def send_code():
-                code = await generate_verification_code(req.id)
+                try:
+                    code = await generate_verification_code(req.id)
+                except PermissionError:
+                    ui.notify(t("too_many_codes"), color="negative", multi_line=True)
+                    return
                 if code is None:
                     if await is_locked_out(req.id):
                         ui.notify(t("too_many_attempts"), color="negative")

@@ -4,6 +4,7 @@ The server only ingests a clean, canonical CSV. The messy Access-archive
 cleaning is a separate one-off script (see scripts/clean_personnel_archive.py).
 """
 
+from not_dot_net.backend.permissions import SYSTEM_ACTOR
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date
@@ -115,7 +116,7 @@ async def _tenures(user_id):
 
 
 async def test_import_creates_inactive_user_with_tenure():
-    summary = await import_personnel(parse_clean_rows([_row()]))
+    summary = await import_personnel(parse_clean_rows([_row()]), actor=SYSTEM_ACTOR)
     assert isinstance(summary, ImportSummary)
     assert summary.people_created == 1
     assert summary.tenures_created == 1
@@ -137,7 +138,7 @@ async def test_import_records_consecutive_contracts_as_multiple_tenures():
         _row(status="PhD", start_date="2016-10-01", end_date="2019-09-30"),
         _row(status="PostDoc", start_date="2020-01-01", end_date=""),
     ]
-    summary = await import_personnel(parse_clean_rows(rows))
+    summary = await import_personnel(parse_clean_rows(rows), actor=SYSTEM_ACTOR)
     assert summary.people_created == 1
     assert summary.tenures_created == 3
 
@@ -161,7 +162,7 @@ async def test_import_attaches_to_existing_user_by_email():
         await session.commit()
         existing_id = existing.id
 
-    summary = await import_personnel(parse_clean_rows([_row()]))
+    summary = await import_personnel(parse_clean_rows([_row()]), actor=SYSTEM_ACTOR)
     assert summary.people_created == 0
     assert summary.people_matched == 1
 
@@ -172,8 +173,8 @@ async def test_import_attaches_to_existing_user_by_email():
 
 
 async def test_import_is_idempotent():
-    await import_personnel(parse_clean_rows([_row()]))
-    second = await import_personnel(parse_clean_rows([_row()]))
+    await import_personnel(parse_clean_rows([_row()]), actor=SYSTEM_ACTOR)
+    second = await import_personnel(parse_clean_rows([_row()]), actor=SYSTEM_ACTOR)
     assert second.people_created == 0
     assert second.tenures_created == 0
 
@@ -183,15 +184,15 @@ async def test_import_is_idempotent():
 
 async def test_import_idempotent_for_rows_with_empty_employer():
     rows = [_row(employer="")]
-    await import_personnel(parse_clean_rows(rows))
-    second = await import_personnel(parse_clean_rows(rows))
+    await import_personnel(parse_clean_rows(rows), actor=SYSTEM_ACTOR)
+    second = await import_personnel(parse_clean_rows(rows), actor=SYSTEM_ACTOR)
     assert second.tenures_created == 0
     [user] = await _users()
     assert len(await _tenures(user.id)) == 1
 
 
 async def test_import_synthesizes_email_when_blank():
-    summary = await import_personnel(parse_clean_rows([_row(email="")]))
+    summary = await import_personnel(parse_clean_rows([_row(email="")]), actor=SYSTEM_ACTOR)
     assert summary.people_created == 1
     [user] = await _users()
     assert user.email == "marie.dupont@archive.invalid"
@@ -210,7 +211,7 @@ async def test_homonyms_with_different_emails_stay_two_people():
         _row(email="marie.dupont@lpp.polytechnique.fr"),
         _row(email="marie.dupont2@cnrs.fr", start_date="2019-01-01", end_date="2019-12-31"),
     ]
-    summary = await import_personnel(parse_clean_rows(rows))
+    summary = await import_personnel(parse_clean_rows(rows), actor=SYSTEM_ACTOR)
     assert summary.people_created == 2
     assert sorted(u.email for u in await _users()) == [
         "marie.dupont2@cnrs.fr", "marie.dupont@lpp.polytechnique.fr",
@@ -222,7 +223,7 @@ async def test_rows_without_email_join_the_only_emailed_homonym():
         _row(),
         _row(email="", start_date="2016-01-01", end_date="2016-06-30"),
     ]
-    summary = await import_personnel(parse_clean_rows(rows))
+    summary = await import_personnel(parse_clean_rows(rows), actor=SYSTEM_ACTOR)
     assert summary.people_created == 1
     [user] = await _users()
     assert len(await _tenures(user.id)) == 2
@@ -233,7 +234,7 @@ async def test_overlapping_contracts_are_skipped_and_counted():
         _row(),
         _row(start_date="2015-06-01", end_date="2015-12-31", status="PhD"),
     ]
-    summary = await import_personnel(parse_clean_rows(rows))
+    summary = await import_personnel(parse_clean_rows(rows), actor=SYSTEM_ACTOR)
     assert summary.tenures_created == 1
     assert summary.tenures_skipped_overlap == 1
     assert "overlap" in str(summary)
@@ -244,10 +245,10 @@ async def test_names_with_the_same_slug_get_distinct_synthetic_emails():
         _row(first_name="Jean Marc", last_name="Petit", email=""),
         _row(first_name="Jean-Marc", last_name="Petit", email=""),
     ]
-    summary = await import_personnel(parse_clean_rows(rows))
+    summary = await import_personnel(parse_clean_rows(rows), actor=SYSTEM_ACTOR)
     assert summary.people_created == 2
     assert len({u.email for u in await _users()}) == 2
 
-    again = await import_personnel(parse_clean_rows(rows))
+    again = await import_personnel(parse_clean_rows(rows), actor=SYSTEM_ACTOR)
     assert again.people_created == 0
     assert again.people_matched == 2

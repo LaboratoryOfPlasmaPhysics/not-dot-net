@@ -1,6 +1,9 @@
 """Audit logging — structured event recording to DB + Python logging."""
 
+import functools
+import ipaddress
 import logging
+import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -53,21 +56,38 @@ class AuditEvent(MappedAsDataclass, Base, kw_only=True):
 Index("ix_audit_event_actor_email_lower", func.lower(AuditEvent.actor_email))
 
 
+# In the cluster the app is reached through kube-proxy from pod addresses.
+_DEFAULT_TRUSTED_PROXIES = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+
+
+@functools.cache
+def _trusted_proxies() -> tuple:
+    spec = os.environ.get("TRUSTED_PROXIES", _DEFAULT_TRUSTED_PROXIES)
+    return tuple(ipaddress.ip_network(n.strip(), strict=False) for n in spec.split(",") if n.strip())
+
+
+def _is_trusted_proxy(host: str | None) -> bool:
+    try:
+        addr = ipaddress.ip_address(host or "")
+    except ValueError:
+        return False
+    return any(addr in net for net in _trusted_proxies())
+
+
 def request_ip(request) -> str | None:
     """Best-effort client IP from a Starlette/FastAPI request.
 
-    X-Forwarded-For is client-suppliable; HAProxy APPENDS the real client IP,
-    so only the LAST element is trustworthy — taking the first would let an
-    attacker choose the IP recorded in audit rows and security alerts.
-    HAProxy appends a separate header LINE rather than extending the client's,
-    so read the last line too — `headers.get` would return the client's."""
+    X-Forwarded-For is client-suppliable, so it counts only when the peer is a
+    trusted proxy (SR-3). HAProxy APPENDS the real client IP, so only the LAST
+    element is trustworthy, and it appends a separate header LINE rather than
+    extending the client's, so read the last line — `headers.get` returns the first."""
     if request is None:
         return None
+    peer = getattr(getattr(request, "client", None), "host", None)
     forwarded_for = request.headers.getlist("x-forwarded-for")
-    if forwarded_for:
+    if forwarded_for and _is_trusted_proxy(peer):
         return forwarded_for[-1].rsplit(",", 1)[-1].strip() or None
-    client = getattr(request, "client", None)
-    return getattr(client, "host", None)
+    return peer
 
 
 def request_user_agent(request) -> str | None:

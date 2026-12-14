@@ -63,15 +63,15 @@ async def test_archive_import_keeps_each_contracts_team():
     await import_personnel(parse_clean_rows([
         _row(team="Theory", start_date="2015-03-01", end_date="2015-08-31"),
         _row(team="Space Weather", status="PhD", start_date="2016-10-01", end_date="2019-09-30"),
-    ]))
+    ]), actor=SYSTEM_ACTOR)
     [user] = await _users()
     assert [t.team for t in await list_tenures(user.id)] == ["Theory", "Space Weather"]
 
 
 async def test_re_running_the_archive_import_fills_missing_teams():
     """Tenures imported before teams were stored get theirs on the next run."""
-    await import_personnel(parse_clean_rows([_row(team="")]))
-    summary = await import_personnel(parse_clean_rows([_row(team="Theory")]))
+    await import_personnel(parse_clean_rows([_row(team="")]), actor=SYSTEM_ACTOR)
+    summary = await import_personnel(parse_clean_rows([_row(team="Theory")]), actor=SYSTEM_ACTOR)
     [user] = await _users()
     [tenure] = await list_tenures(user.id)
     assert tenure.team == "Theory"
@@ -79,11 +79,11 @@ async def test_re_running_the_archive_import_fills_missing_teams():
 
 
 async def test_re_import_does_not_overwrite_a_team_fixed_in_the_app():
-    await import_personnel(parse_clean_rows([_row(team="Theory")]))
+    await import_personnel(parse_clean_rows([_row(team="Theory")]), actor=SYSTEM_ACTOR)
     [user] = await _users()
     [tenure] = await list_tenures(user.id)
     await update_tenure(tenure.id, team="Space Weather", actor=SYSTEM_ACTOR)
-    await import_personnel(parse_clean_rows([_row(team="Theory")]))
+    await import_personnel(parse_clean_rows([_row(team="Theory")]), actor=SYSTEM_ACTOR)
     assert (await list_tenures(user.id))[0].team == "Space Weather"
 
 

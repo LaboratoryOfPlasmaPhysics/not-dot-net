@@ -27,6 +27,7 @@ from not_dot_net.backend.encrypted_storage import (
 from not_dot_net.backend.field_definitions import resolve_step_fields
 from not_dot_net.backend.notifications import notify
 from not_dot_net.backend.permissions import (
+    is_superuser_now,
     SYSTEM_ACTOR,
     check_permission,
     has_permissions,
@@ -82,6 +83,7 @@ def _mint_token(req: WorkflowRequest, expiry_days: int) -> str:
     req.code_expires_at = None
     req.code_attempts = 0
     req.token_verified_at = None
+    req.codes_sent = 0
     req.link_token = link
     return link
 
@@ -624,7 +626,7 @@ async def delete_request(request_id: uuid.UUID, actor_user) -> None:
     """Hard-delete a request with its events and files (DB rows, plain uploads,
     encrypted blobs). Superuser only — meant for purging test requests made in
     real conditions. Audit log entries survive; the deletion itself is logged."""
-    if not getattr(actor_user, "is_superuser", False):
+    if not await is_superuser_now(actor_user):
         raise PermissionError("Only superusers can delete requests")
 
     async with session_scope() as session:

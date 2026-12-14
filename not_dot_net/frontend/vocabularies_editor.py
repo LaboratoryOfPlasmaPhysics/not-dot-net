@@ -2,7 +2,7 @@
 
 from nicegui import ui
 
-from not_dot_net.backend.permissions import check_permission
+from not_dot_net.backend.permissions import check_permission, check_settings_access
 from not_dot_net.backend.vocabularies import (
     VocabulariesConfig, StoredVocabulary, VocabularyTerm,
     vocabularies_config, list_vocabularies,
@@ -12,8 +12,9 @@ from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.workflow_editor_options import display_name_to_key
 
 
-async def save_vocabulary(vocabulary: StoredVocabulary) -> None:
+async def save_vocabulary(vocabulary: StoredVocabulary, *, actor) -> None:
     """Validate (unique codes) and upsert one stored vocabulary."""
+    await check_settings_access(actor, "vocabularies")
     codes = [term.code for term in vocabulary.terms]
     dupes = {c for c in codes if codes.count(c) > 1}
     if dupes:
@@ -23,7 +24,8 @@ async def save_vocabulary(vocabulary: StoredVocabulary) -> None:
     await vocabularies_config.set(cfg)
 
 
-async def delete_vocabulary(key: str) -> None:
+async def delete_vocabulary(key: str, *, actor) -> None:
+    await check_settings_access(actor, "vocabularies")
     cfg = await vocabularies_config.get()
     cfg.vocabularies.pop(key, None)
     await vocabularies_config.set(cfg)
@@ -46,18 +48,18 @@ async def render(user) -> None:
                     else:
                         stored = cfg.vocabularies[view.key]
                         ui.button(t("edit"),
-                                  on_click=lambda s=stored: _open_term_editor(s, refresh)
+                                  on_click=lambda s=stored: _open_term_editor(s, refresh, user)
                                   ).props("flat dense")
                         ui.button(icon="delete",
-                                  on_click=lambda k=view.key: _confirm_delete(k, refresh)
+                                  on_click=lambda k=view.key: _confirm_delete(k, refresh, user)
                                   ).props("flat dense color=negative")
             ui.button(t("vocab_new"), icon="add",
-                      on_click=lambda: _prompt_new_vocabulary(cfg, refresh)).props("flat")
+                      on_click=lambda: _prompt_new_vocabulary(cfg, refresh, user)).props("flat")
 
     await refresh()
 
 
-def _prompt_new_vocabulary(cfg: VocabulariesConfig, on_done) -> None:
+def _prompt_new_vocabulary(cfg: VocabulariesConfig, on_done, user) -> None:
     dlg = ui.dialog()
     with dlg, ui.card():
         ui.label(t("vocab_new"))
@@ -68,7 +70,11 @@ def _prompt_new_vocabulary(cfg: VocabulariesConfig, on_done) -> None:
                 ui.notify(t("vocab_name_required"), color="warning")
                 return
             key = display_name_to_key(name.value, set(cfg.vocabularies), fallback_prefix="vocab")
-            await save_vocabulary(StoredVocabulary(key=key, label={get_locale(): name.value}))
+            try:
+                await save_vocabulary(StoredVocabulary(key=key, label={get_locale(): name.value}), actor=user)
+            except PermissionError as exc:
+                notify_error(exc)
+                return
             dlg.close()
             await on_done()
 
@@ -76,13 +82,17 @@ def _prompt_new_vocabulary(cfg: VocabulariesConfig, on_done) -> None:
     dlg.open()
 
 
-def _confirm_delete(key: str, on_done) -> None:
+def _confirm_delete(key: str, on_done, user) -> None:
     dlg = ui.dialog()
     with dlg, ui.card():
         ui.label(t("vocab_confirm_delete", key=key))
 
         async def do():
-            await delete_vocabulary(key)
+            try:
+                await delete_vocabulary(key, actor=user)
+            except PermissionError as exc:
+                notify_error(exc)
+                return
             dlg.close()
             await on_done()
 
@@ -92,7 +102,7 @@ def _confirm_delete(key: str, on_done) -> None:
     dlg.open()
 
 
-def _open_term_editor(vocabulary: StoredVocabulary, on_done) -> None:
+def _open_term_editor(vocabulary: StoredVocabulary, on_done, user) -> None:
     """Edit the terms table (code | en | fr | active) + allow_custom, then save."""
     dlg = ui.dialog().props("maximized")
     working = vocabulary.model_copy(deep=True)
@@ -141,8 +151,8 @@ def _open_term_editor(vocabulary: StoredVocabulary, on_done) -> None:
         async def save():
             working.allow_custom = allow.value
             try:
-                await save_vocabulary(working)
-            except ValueError as exc:
+                await save_vocabulary(working, actor=user)
+            except (ValueError, PermissionError) as exc:
                 notify_error(exc)
                 return
             dlg.close()

@@ -85,7 +85,7 @@ Both must be initialized before dependencies are usable. `create_app()` orchestr
 
 - `backend/app_config.py`: `ConfigSection[T]` generic backed by an `app_setting` JSON row per prefix. Each module declares its schema (`section("ldap", LdapConfig, ...)`, etc.). Admin UI at `/` → Settings auto-renders forms from the registry.
 - `backend/secrets.py`: `AppSecrets` lives in a 0o600 JSON file (`secrets.key` by default). Library functions raise (`FileNotFoundError`, `RuntimeError`); `app.create_app` translates failures into `SystemExit(1)`.
-- The only env var is `DATABASE_URL` (and optional `ALLOWED_ORIGINS` for Socket.IO CORS).
+- The only env var is `DATABASE_URL` (and optional `ALLOWED_ORIGINS` for Socket.IO CORS, `TRUSTED_PROXIES` for which peers may set `X-Forwarded-For`; default: private ranges, i.e. the cluster's pods). Without `DATABASE_URL` the app is in dev mode and refuses to listen on anything but loopback.
 
 ### Workflow modules
 
@@ -135,6 +135,8 @@ module and the AD tests hit real DNS.
 - `WorkflowRequest.token` is a UUID4 string. `submit_step` regenerates it whenever the next step is assigned to `target_person`; the matching email goes out via `_fire_notifications` / `_send_token_link`.
 - The `WorkflowEvent.actor_token` column was dropped (migration 0009) — `save_draft` had been persisting the cleartext target_person token in every event row, leaking it to anyone with audit-log access.
 - Regenerating a token resets `verification_code_hash` so the previous code can't be reused on the new URL.
+- Only `sha256(token)` is stored (migration 0026); the clear link exists on the instance as `link_token` just long enough to be mailed. A token actor must also have entered the email code within 12 h (`token_verified_at`); `_check_token` enforces both, so the page structure is no longer the gate. At most `MAX_CODES_PER_LINK` codes per link.
+- Session JWTs carry the user's `session_version`; logout and password change bump it (`end_sessions`), which ends every session of that user.
 
 ### Email handling
 

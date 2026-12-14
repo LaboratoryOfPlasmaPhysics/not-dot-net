@@ -13,7 +13,7 @@ from not_dot_net.backend.app_config import get_registry
 from not_dot_net.backend.audit import log_audit
 from not_dot_net.backend.data_io import export_all, import_all
 from not_dot_net.backend.personnel_import import import_personnel, parse_clean_csv_text
-from not_dot_net.backend.permissions import is_superuser_now
+from not_dot_net.backend.permissions import SUPERUSER_ONLY_SECTIONS, check_settings_access, is_superuser_now
 from not_dot_net.frontend.admin_email_templates import render as render_email_templates
 from not_dot_net.frontend.admin_roles import render as render_roles
 from not_dot_net.frontend.i18n import format_datetime, t
@@ -72,7 +72,6 @@ def section_title_key(prefix: str) -> str:
 
 
 # Whoever sets the LDAP url receives every password the login form relays to AD.
-_SUPERUSER_ONLY_SECTIONS = {"ldap"}
 
 
 _SECTION_ICON = {
@@ -109,7 +108,10 @@ async def render(user):
         await render_field_definitions(user)
 
     with ui.expansion(t("email_templates"), icon="mail").classes("w-full"):
-        await render_email_templates(user)
+        if await is_superuser_now(user):
+            await render_email_templates(user)
+        else:
+            ui.label(t("superuser_only_section")).classes("text-sm text-grey")
 
     registry = get_registry()
 
@@ -131,7 +133,7 @@ async def render(user):
                     icon="edit",
                     on_click=lambda u=user: open_workflow_editor(u),
                 ).props("color=primary")
-            elif prefix in _SUPERUSER_ONLY_SECTIONS and not await is_superuser_now(user):
+            elif prefix in SUPERUSER_ONLY_SECTIONS and not await is_superuser_now(user):
                 ui.label(t("superuser_only_section")).classes("text-sm text-grey")
             elif _is_complex(schema):
                 await _render_yaml_editor(prefix, cfg_section, current, user)
@@ -268,11 +270,8 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
 
 async def _may_manage_settings(user, prefix: str) -> bool:
     """Callback-time re-check: the tab may outlive the permission."""
-    from not_dot_net.backend.permissions import check_permission
     try:
-        await check_permission(user, "manage_settings")
-        if prefix in _SUPERUSER_ONLY_SECTIONS and not await is_superuser_now(user):
-            raise PermissionError("superuser only")
+        await check_settings_access(user, prefix)
     except PermissionError:
         ui.notify(t("permission_denied"), color="negative")
         return False
@@ -284,7 +283,7 @@ def _render_import_export(user):
 
     with ui.row().classes("items-center gap-2"):
         async def do_export():
-            data = await export_all()
+            data = await export_all(actor=user)
             content = json.dumps(data, indent=2, ensure_ascii=False)
             ui.download(content.encode(), "not-dot-net-export.json")
             await log_audit(
@@ -356,7 +355,7 @@ def _render_personnel_import(user):
 
 
 async def _handle_personnel_import_upload(e, *, user):
-    if not getattr(user, "is_superuser", False):
+    if not await is_superuser_now(user):
         ui.notify(t("personnel_import_forbidden"), color="negative")
         return
     try:
@@ -372,7 +371,7 @@ async def _handle_personnel_import_upload(e, *, user):
         ui.notify(f"{t('personnel_import_invalid')}: {exc}", color="negative")
         return
     try:
-        summary = await import_personnel(records)
+        summary = await import_personnel(records, actor=user)
     except Exception:
         logger.exception("Personnel import failed")
         ui.notify(t("import_failed"), color="negative")

@@ -47,6 +47,12 @@ def setup_token() -> str:
     return _SETUP_TOKEN
 
 
+async def announce_setup_link() -> None:
+    """Log the first-run link once, at startup, and only while it can be used (SR-5)."""
+    if not await has_superuser():
+        logger.warning("First-run setup link: /setup?token=%s", _SETUP_TOKEN)
+
+
 def _token_ok(token: str) -> bool:
     return secrets.compare_digest(token.encode(), _SETUP_TOKEN.encode())
 
@@ -100,7 +106,6 @@ def setup():
             ui.navigate.to("/login")
             return
         if not _token_ok(token):
-            logger.warning("First-run setup link: /setup?token=%s", _SETUP_TOKEN)
             ui.label(t("setup_token_required"))
             return
 

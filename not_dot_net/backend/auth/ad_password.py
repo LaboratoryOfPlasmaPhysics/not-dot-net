@@ -61,25 +61,28 @@ def change_own_password(
     cfg: LdapConfig,
     connect: Callable[..., Connection] = default_ldap_connect,
     kpasswd: Callable[..., None] = default_kpasswd,
+    client_ip: str = "",
 ) -> None:
     """Raise PasswordChangeError on any failure; return quietly on success."""
     if not USERNAME_RE.match(username):
         raise PasswordChangeError("bad_credentials")
-    if login_throttle.retry_after_seconds(username, _THROTTLE_SCOPE):
+    # The throttle's per-IP budget must be per client, not one for the whole lab (SEC-3).
+    throttle_key = f"{_THROTTLE_SCOPE}:{client_ip}"
+    if login_throttle.retry_after_seconds(username, throttle_key):
         raise PasswordChangeError("throttled")
     try:
         conn = connect(cfg, username, old_password)
     except LDAPBindError as exc:
         if password_expired(exc):
             _change_through_kerberos(username, old_password, new_password, cfg, kpasswd)
-            login_throttle.record_success(username, _THROTTLE_SCOPE)
+            login_throttle.record_success(username, throttle_key)
             return
-        login_throttle.record_failure(username, _THROTTLE_SCOPE)
+        login_throttle.record_failure(username, throttle_key)
         raise PasswordChangeError(_bind_reason(exc)) from exc
     except LDAPException as exc:
         logger.warning("AD unreachable for password change of '%s': %s", username, exc)
         raise PasswordChangeError("unavailable") from exc
-    login_throttle.record_success(username, _THROTTLE_SCOPE)
+    login_throttle.record_success(username, throttle_key)
     try:
         _change_over_ldap(conn, username, old_password, new_password, cfg)
     finally:

@@ -1,3 +1,4 @@
+from not_dot_net.backend.permissions import SYSTEM_ACTOR
 import logging
 
 import pytest
@@ -80,16 +81,16 @@ async def test_resolve_step_fields_drops_dangling_ref(caplog):
 
 
 async def test_save_then_delete_unused_definition():
-    await save_field_definition(FieldDefinition(key="phone", type="phone"))
+    await save_field_definition(FieldDefinition(key="phone", type="phone"), actor=SYSTEM_ACTOR)
     cfg = await field_definitions_config.get()
     assert "phone" in cfg.definitions
-    await delete_field_definition("phone")
+    await delete_field_definition("phone", actor=SYSTEM_ACTOR)
     cfg = await field_definitions_config.get()
     assert "phone" not in cfg.definitions
 
 
 async def test_definition_usages_dedupes_repeated_ref_in_step():
-    await save_field_definition(FieldDefinition(key="phone", type="phone"))
+    await save_field_definition(FieldDefinition(key="phone", type="phone"), actor=SYSTEM_ACTOR)
     await workflows_config.set(WorkflowsConfig(workflows={
         "wf": WorkflowConfig(label="WF", steps=[
             WorkflowStepConfig(key="s", type="form",
@@ -100,7 +101,7 @@ async def test_definition_usages_dedupes_repeated_ref_in_step():
 
 
 async def test_filter_step_data_allows_resolved_ref_name_rejects_injection():
-    await save_field_definition(FieldDefinition(key="phone", type="phone"))
+    await save_field_definition(FieldDefinition(key="phone", type="phone"), actor=SYSTEM_ACTOR)
     step = WorkflowStepConfig(key="info", type="form", fields=[
         FieldConfig(name="note", type="text"),
         FieldRef(ref="phone"),
@@ -110,14 +111,14 @@ async def test_filter_step_data_allows_resolved_ref_name_rejects_injection():
 
 
 async def test_delete_in_use_definition_is_blocked():
-    await save_field_definition(FieldDefinition(key="phone", type="phone"))
+    await save_field_definition(FieldDefinition(key="phone", type="phone"), actor=SYSTEM_ACTOR)
     await workflows_config.set(WorkflowsConfig(workflows={
         "onboard": WorkflowConfig(label="Onboard", steps=[
             WorkflowStepConfig(key="info", type="form", fields=[FieldRef(ref="phone")]),
         ]),
     }))
     with pytest.raises(FieldDefinitionInUse) as exc:
-        await delete_field_definition("phone")
+        await delete_field_definition("phone", actor=SYSTEM_ACTOR)
     assert "onboard/info" in exc.value.usages
     cfg = await field_definitions_config.get()
     assert "phone" in cfg.definitions   # not deleted

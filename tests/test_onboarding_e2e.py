@@ -102,7 +102,7 @@ async def test_full_onboarding_with_encrypted_files(monkeypatch):
     assert any(item.id == req.id for item in actionable)
 
     # Step 3: Admin can read encrypted file
-    data, name, ctype = await read_encrypted(enc_file.id, actor_id=admin.id, actor_email=admin.email)
+    data, name, ctype = await read_encrypted(enc_file.id, actor=admin)
     assert data == b"fake ID document"
 
     # Step 3: Admin approves

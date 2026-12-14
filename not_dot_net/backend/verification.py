@@ -13,6 +13,8 @@ from not_dot_net.backend.workflow_models import WorkflowRequest
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 5
+# 10 codes x 5 attempts = 50 guesses at a 10^6 space per link (SR-8); past it, staff resend.
+MAX_CODES_PER_LINK = 10
 
 
 def _hash_code(code: str) -> str:
@@ -23,7 +25,8 @@ async def generate_verification_code(request_id: uuid.UUID) -> str | None:
     """Generate a 6-digit code, store its hash, return the plaintext.
 
     Returns None if a valid unexpired code already exists (caller should
-    tell the user to check their email).
+    tell the user to check their email). Raises PermissionError once the link
+    has used up its codes: only a new link (staff resend) gets more.
     """
     async with session_scope() as session:
         req = await session.get(WorkflowRequest, request_id)
@@ -41,9 +44,13 @@ async def generate_verification_code(request_id: uuid.UUID) -> str | None:
             if datetime.now(timezone.utc) < expires:
                 return None
 
+        if req.codes_sent >= MAX_CODES_PER_LINK:
+            raise PermissionError("Too many codes for this link: ask for a new link")
+
         wf_cfg = await workflows_config.get()
 
         code = f"{secrets.randbelow(1_000_000):06d}"
+        req.codes_sent += 1
         req.verification_code_hash = _hash_code(code)
         req.code_expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=wf_cfg.verification_code_expiry_minutes)
         req.code_attempts = 0

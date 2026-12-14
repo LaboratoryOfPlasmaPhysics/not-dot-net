@@ -239,3 +239,18 @@ def test_ldap_server_has_a_connect_timeout():
     from not_dot_net.backend.auth.ldap import _build_server_or_pool
     server = _build_server_or_pool(CFG)
     assert server.connect_timeout and server.connect_timeout <= 15
+
+
+def test_one_client_spraying_does_not_block_another():
+    """SEC-3 (review 2026-12-14): the per-IP budget was keyed on a constant,
+    so 30 failures from anyone blocked password changes for the whole lab."""
+    from not_dot_net.backend.auth.login_throttle import MAX_IP_FAILURES
+    for i in range(MAX_IP_FAILURES):
+        with pytest.raises(PasswordChangeError):
+            change_own_password(f"user{i}", "wrong", "New!Pass2", CFG, client_ip="129.104.1.66",
+                                connect=_connect_fails("52e"), kpasswd=_no_kpasswd)
+
+    conn = _FakeConn()
+    change_own_password("alice", "Old!Pass1", "New!Pass2", CFG, client_ip="129.104.1.7",
+                        connect=_connect_ok(conn), kpasswd=_no_kpasswd)
+    assert ("modify_password", _Entry.entry_dn, "New!Pass2", "Old!Pass1") in conn.calls

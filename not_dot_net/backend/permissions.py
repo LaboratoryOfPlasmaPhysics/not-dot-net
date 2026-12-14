@@ -71,6 +71,24 @@ async def is_superuser_now(user) -> bool:
     return bool(state and getattr(state, "is_active", True) and getattr(state, "is_superuser", False))
 
 
+# Whoever sets these decides where passwords, token links and email codes go (SEC-2).
+SUPERUSER_ONLY_SECTIONS = frozenset({"ldap", "mail", "org", "mail_templates"})
+
+
+async def check_settings_access(actor, prefix: str) -> None:
+    """Raise PermissionError unless `actor` may write the `prefix` settings now."""
+    await check_permission(actor, "manage_settings")
+    if prefix in SUPERUSER_ONLY_SECTIONS and not await is_superuser_now(actor):
+        raise PermissionError(f"The {prefix} settings are superuser-only")
+
+
+async def check_may_drop_encryption(actor) -> None:
+    """Switching a field's encryption off moves ID and bank files out of
+    access_personal_data's reach: superusers only (SEC-2)."""
+    if not await is_superuser_now(actor):
+        raise PermissionError("Only a superuser can switch a field's encryption off")
+
+
 async def has_permissions(user, *permissions: str) -> bool:
     """Check if user's role grants all given permissions.
 

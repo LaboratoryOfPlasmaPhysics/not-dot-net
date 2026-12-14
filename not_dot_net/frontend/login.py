@@ -20,7 +20,7 @@ from not_dot_net.backend.audit import (
 )
 from not_dot_net.backend import security_alerts
 from not_dot_net.backend.db import User, session_scope
-from not_dot_net.backend.users import get_user_manager, cookie_transport, get_jwt_strategy, current_active_user_optional
+from not_dot_net.backend.users import get_user_manager, cookie_transport, end_sessions, get_jwt_strategy, current_active_user_optional
 from not_dot_net.frontend.i18n import apply_client_locale, t
 from not_dot_net.backend.auth import login_throttle
 from not_dot_net.backend.auth.ldap import AdPasswordExpired
@@ -50,6 +50,7 @@ async def handle_logout(request: Request, user=Depends(current_active_user_optio
         return RedirectResponse("/", status_code=303)
     if user is not None:
         drop_user_connection(str(user.id))
+        await end_sessions(user.id)
     response = RedirectResponse("/login", status_code=303)
     logout_response = await cookie_transport.get_logout_response()
     for header_value in logout_response.headers.getlist("set-cookie"):

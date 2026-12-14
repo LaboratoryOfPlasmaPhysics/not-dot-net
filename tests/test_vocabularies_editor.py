@@ -1,3 +1,4 @@
+from not_dot_net.backend.permissions import SYSTEM_ACTOR
 import pytest
 from nicegui.testing import User
 from not_dot_net.backend.vocabularies import (
@@ -45,7 +46,7 @@ async def test_save_vocabulary_persists_and_rejects_duplicate_codes():
     ok = StoredVocabulary(key="grades", label={"en": "Grades"}, terms=[
         VocabularyTerm(code="A", labels={"en": "A"}),
         VocabularyTerm(code="B", labels={"en": "B"})])
-    await save_vocabulary(ok)
+    await save_vocabulary(ok, actor=SYSTEM_ACTOR)
     cfg = await vocabularies_config.get()
     assert [t.code for t in cfg.vocabularies["grades"].terms] == ["A", "B"]
 
@@ -53,7 +54,7 @@ async def test_save_vocabulary_persists_and_rejects_duplicate_codes():
         VocabularyTerm(code="A", labels={"en": "A"}),
         VocabularyTerm(code="A", labels={"en": "A2"})])
     with pytest.raises(ValueError, match="duplicate code"):
-        await save_vocabulary(dup)
+        await save_vocabulary(dup, actor=SYSTEM_ACTOR)
 
 
 async def test_editor_lists_stored_and_builtin(user: User, admin_user):

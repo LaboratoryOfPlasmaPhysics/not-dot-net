@@ -46,6 +46,8 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
         String(50), default=""
     )
     ldap_dn: Mapped[str | None] = mapped_column(default=None)
+    # Every session token carries this; bumping it ends them all (SEC-4).
+    session_version: Mapped[int] = mapped_column(default=0, server_default="0")
     ldap_username: Mapped[str | None] = mapped_column(default=None)
     last_ad_logon: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, default=None

@@ -51,7 +51,7 @@ async def _fill_change_form(user: User, *, new: str, confirm: str):
 async def test_change_page_changes_the_password_then_back_to_login(user: User, monkeypatch):
     calls = []
 
-    def fake_change(username, old, new, cfg):
+    def fake_change(username, old, new, cfg, **_):
         calls.append((username, old, new))
 
     await user.open("/change-password?username=alice&expired=1")
@@ -86,7 +86,7 @@ async def test_change_page_gives_up_on_an_unreachable_server(user: User, monkeyp
     """A firewalled DC drops packets: without a limit the button spins for minutes."""
     import time
 
-    def hanging_change(*a):
+    def hanging_change(*a, **_):
         time.sleep(2)
 
     await user.open("/change-password?username=alice")

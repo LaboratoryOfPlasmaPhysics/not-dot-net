@@ -1278,6 +1278,14 @@ class WorkflowEditorDialog:
             return
         if not await _refuse_if_strands_requests(validated):
             return
+        from not_dot_net.backend.field_definitions import encryption_dropped
+        from not_dot_net.backend.permissions import check_may_drop_encryption
+        if await encryption_dropped(await workflows_config.get(), validated):
+            try:
+                await check_may_drop_encryption(self.user)
+            except PermissionError as exc:
+                notify_error(exc)
+                return
         await workflows_config.set(validated)
         await log_audit(
             "settings", "update",

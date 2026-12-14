@@ -9,6 +9,7 @@ from not_dot_net.backend.field_definitions import (
 )
 from not_dot_net.backend.permissions import check_permission
 from not_dot_net.backend.vocabularies import list_vocabularies
+from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.i18n import t
 from not_dot_net.frontend.workflow_editor_options import display_name_to_key
 
@@ -33,18 +34,18 @@ async def render(user) -> None:
                     ui.label(defn.label or defn.key).classes("font-medium")
                     ui.badge(defn.type).props("color=grey")
                     ui.button(t("edit"),
-                              on_click=lambda d=defn: _open_editor(d, vocab_keys, refresh)
+                              on_click=lambda d=defn: _open_editor(d, vocab_keys, refresh, user)
                               ).props("flat dense")
                     ui.button(icon="delete",
-                              on_click=lambda k=key: _confirm_delete(k, refresh)
+                              on_click=lambda k=key: _confirm_delete(k, refresh, user)
                               ).props("flat dense color=negative").tooltip(t("delete"))
             ui.button(t("field_defs_new"), icon="add",
-                      on_click=lambda c=cfg: _prompt_new(c, refresh)).props("flat")
+                      on_click=lambda c=cfg: _prompt_new(c, refresh, user)).props("flat")
 
     await refresh()
 
 
-def _prompt_new(cfg, on_done) -> None:
+def _prompt_new(cfg, on_done, user) -> None:
     dlg = ui.dialog()
     with dlg, ui.card():
         ui.label(t("field_defs_new"))
@@ -55,7 +56,11 @@ def _prompt_new(cfg, on_done) -> None:
                 ui.notify(t("field_defs_name_required"), color="warning")
                 return
             key = display_name_to_key(name.value, set(cfg.definitions), fallback_prefix="field")
-            await save_field_definition(FieldDefinition(key=key, type="text", label=name.value))
+            try:
+                await save_field_definition(FieldDefinition(key=key, type="text", label=name.value), actor=user)
+            except PermissionError as exc:
+                notify_error(exc)
+                return
             dlg.close()
             await on_done()
 
@@ -63,14 +68,17 @@ def _prompt_new(cfg, on_done) -> None:
     dlg.open()
 
 
-def _confirm_delete(key: str, on_done) -> None:
+def _confirm_delete(key: str, on_done, user) -> None:
     dlg = ui.dialog()
     with dlg, ui.card():
         ui.label(t("field_defs_confirm_delete", defn_key=key))
 
         async def do():
             try:
-                await delete_field_definition(key)
+                await delete_field_definition(key, actor=user)
+            except PermissionError as exc:
+                notify_error(exc)
+                return
             except FieldDefinitionInUse as exc:
                 ui.notify(t("field_defs_in_use", usages=", ".join(exc.usages)), color="negative")
                 return
@@ -83,7 +91,7 @@ def _confirm_delete(key: str, on_done) -> None:
     dlg.open()
 
 
-def _open_editor(defn: FieldDefinition, vocab_keys, on_done) -> None:
+def _open_editor(defn: FieldDefinition, vocab_keys, on_done, user) -> None:
     working = defn.model_copy(deep=True)
     dlg = ui.dialog()
     with dlg, ui.card().classes("w-full"):
@@ -105,7 +113,11 @@ def _open_editor(defn: FieldDefinition, vocab_keys, on_done) -> None:
                   ).props("outlined dense stack-label").classes("w-full")
 
         async def save():
-            await save_field_definition(working)
+            try:
+                await save_field_definition(working, actor=user)
+            except PermissionError as exc:
+                notify_error(exc)
+                return
             dlg.close()
             await on_done()
 

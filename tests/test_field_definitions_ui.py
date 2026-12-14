@@ -1,5 +1,6 @@
 """Integration tests for FieldRef resolution in render/validate/display paths."""
 
+from not_dot_net.backend.permissions import SYSTEM_ACTOR
 from types import SimpleNamespace
 
 import pytest
@@ -88,7 +89,7 @@ async def test_referenced_field_required_prevents_empty_submit(user: User, super
 
 async def test_edit_definition_label_applies_everywhere(user: User, superuser):
     """Editing the definition label and re-rendering shows the new label."""
-    await save_field_definition(FieldDefinition(key="job", type="text", label="Job title"))
+    await save_field_definition(FieldDefinition(key="job", type="text", label="Job title"), actor=SYSTEM_ACTOR)
     await workflows_config.set(WorkflowsConfig(workflows={
         "job_wf": WorkflowConfig(label="Job WF", steps=[
             WorkflowStepConfig(key="info", type="form", assignee="requester", fields=[
@@ -106,7 +107,7 @@ async def test_edit_definition_label_applies_everywhere(user: User, superuser):
     await user.should_see("Job title")
 
     # Now update the definition
-    await save_field_definition(FieldDefinition(key="job", type="text", label="Position"))
+    await save_field_definition(FieldDefinition(key="job", type="text", label="Position"), actor=SYSTEM_ACTOR)
 
     @ui.page("/_fd_edit_label_after")
     async def _page_after():
@@ -155,7 +156,7 @@ async def test_admin_can_create_field_definition(user: User, superuser) -> None:
 
 
 async def test_delete_in_use_is_refused(user: User, superuser) -> None:
-    await save_field_definition(FieldDefinition(key="phone", type="phone", label="Phone"))
+    await save_field_definition(FieldDefinition(key="phone", type="phone", label="Phone"), actor=SYSTEM_ACTOR)
     await workflows_config.set(WorkflowsConfig(workflows={
         "mission": WorkflowConfig(label="Mission", steps=[
             WorkflowStepConfig(key="info", type="form", assignee="requester", fields=[
@@ -181,7 +182,7 @@ async def test_delete_in_use_is_refused(user: User, superuser) -> None:
 
 async def test_workflow_editor_renders_shared_field_badge(user: User, superuser):
     """A step containing a FieldRef renders the 'shared:' badge in the editor."""
-    await save_field_definition(FieldDefinition(key="phone", type="phone", label="Phone"))
+    await save_field_definition(FieldDefinition(key="phone", type="phone", label="Phone"), actor=SYSTEM_ACTOR)
     await workflows_config.set(WorkflowsConfig(workflows={
         "wf": WorkflowConfig(label="WF", steps=[
             WorkflowStepConfig(key="info", type="form", fields=[FieldRef(ref="phone")]),
@@ -201,7 +202,7 @@ async def test_workflow_editor_renders_shared_field_badge(user: User, superuser)
 async def test_workflow_editor_use_shared_button_and_append(user: User, superuser):
     """The 'Use shared field' button appears when definitions exist, and adding
     a shared field appends a FieldRef to the step."""
-    await save_field_definition(FieldDefinition(key="phone", type="phone", label="Phone"))
+    await save_field_definition(FieldDefinition(key="phone", type="phone", label="Phone"), actor=SYSTEM_ACTOR)
     await workflows_config.set(WorkflowsConfig(workflows={
         "wf": WorkflowConfig(label="WF", steps=[
             WorkflowStepConfig(key="info", type="form", fields=[]),

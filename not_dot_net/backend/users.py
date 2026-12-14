@@ -14,6 +14,7 @@ from fastapi_users.authentication import (
     JWTStrategy,
 )
 from fastapi_users.db import SQLAlchemyUserDatabase
+from fastapi_users.jwt import decode_jwt, generate_jwt
 
 from not_dot_net.backend.audit import (
     log_audit,
@@ -147,8 +148,34 @@ cookie_transport = CookieTransport(
 )
 
 
+class _SessionJWTStrategy(JWTStrategy[models.UP, models.ID]):
+    """A stateless JWT that still dies on logout: it carries the user's
+    session_version, and end_sessions() bumps it (SEC-4)."""
+
+    async def write_token(self, user: models.UP) -> str:
+        data = {"sub": str(user.id), "aud": self.token_audience, "sv": user.session_version}
+        return generate_jwt(data, self.encode_key, self.lifetime_seconds, algorithm=self.algorithm)
+
+    async def read_token(self, token, user_manager):
+        user = await super().read_token(token, user_manager)
+        if user is None:
+            return None
+        claims = decode_jwt(token, self.decode_key, self.token_audience, algorithms=[self.algorithm])
+        return user if claims.get("sv") == user.session_version else None
+
+
 def get_jwt_strategy() -> JWTStrategy[models.UP, models.ID]:
-    return JWTStrategy(secret=_get_secret(), lifetime_seconds=SESSION_LIFETIME_S)
+    return _SessionJWTStrategy(secret=_get_secret(), lifetime_seconds=SESSION_LIFETIME_S)
+
+
+async def end_sessions(user_id: uuid.UUID) -> None:
+    """Invalidate every session token already handed out to this user."""
+    from not_dot_net.backend.db import session_scope
+    async with session_scope() as session:
+        user = await session.get(User, user_id)
+        if user is not None:
+            user.session_version += 1
+            await session.commit()
 
 
 jwt_backend = AuthenticationBackend(

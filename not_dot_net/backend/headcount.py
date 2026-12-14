@@ -66,7 +66,13 @@ async def tenures_csv(actor) -> str:
     writer.writerow(CSV_COLUMNS)
     for tenure, name, email in rows:
         writer.writerow([
-            tenure.user_id, name or "", email, tenure.status, tenure.employer, tenure.team or "",
+            tenure.user_id, *map(_inert_cell, (name or "", email, tenure.status, tenure.employer, tenure.team or "")),
             tenure.start_date.isoformat(), tenure.end_date.isoformat() if tenure.end_date else "",
         ])
     return out.getvalue()
+
+
+def _inert_cell(text: str) -> str:
+    """Names come from the public newcomer form; a spreadsheet runs a cell that
+    starts like a formula. A leading quote makes it plain text (OWASP CSV injection)."""
+    return f"'{text}" if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text

@@ -31,6 +31,12 @@ from not_dot_net.backend.encrypted_storage import (
 from not_dot_net.backend.db import session_scope
 
 
+def _reader(actor_id, email=None):
+    """Someone allowed to read personal data; not an ORM user, so taken as is."""
+    from types import SimpleNamespace
+    return SimpleNamespace(id=actor_id, email=email, is_superuser=True, is_active=True, role="")
+
+
 @pytest.mark.asyncio
 async def test_store_and_read_encrypted_roundtrip():
     from not_dot_net.backend.db import User
@@ -49,7 +55,7 @@ async def test_store_and_read_encrypted_roundtrip():
     assert enc_file.wrapped_dek is not None
     assert enc_file.nonce is not None
 
-    decrypted, name, ctype = await read_encrypted(enc_file.id, actor_id=uploader_id)
+    decrypted, name, ctype = await read_encrypted(enc_file.id, actor=_reader(uploader_id))
     assert decrypted == content
     assert name == filename
     assert ctype == "application/pdf"
@@ -62,7 +68,7 @@ async def test_read_encrypted_logs_personal_data_audit():
     enc_file = await store_encrypted(b"personal data", "rib.pdf", "application/pdf", None)
 
     with patch("not_dot_net.backend.audit.log_audit", new_callable=AsyncMock) as audit:
-        await read_encrypted(enc_file.id, actor_id=actor_id, actor_email=actor_email)
+        await read_encrypted(enc_file.id, actor=_reader(actor_id, actor_email))
 
     audit.assert_awaited_once_with(
         "personal_data", "download",
@@ -85,7 +91,7 @@ async def test_encrypted_blob_is_not_plaintext():
 @pytest.mark.asyncio
 async def test_read_encrypted_nonexistent_raises():
     with pytest.raises(ValueError, match="not found"):
-        await read_encrypted(uuid.uuid4(), actor_id=uuid.uuid4())
+        await read_encrypted(uuid.uuid4(), actor=_reader(uuid.uuid4()))
 
 
 def test_access_personal_data_permission_registered():
@@ -145,7 +151,7 @@ async def test_read_encrypted_rejects_blob_path_outside_encrypted_storage(tmp_pa
         file_id = enc_file.id
 
     with pytest.raises(ValueError, match="outside encrypted storage"):
-        await read_encrypted(file_id, actor_id=uuid.uuid4())
+        await read_encrypted(file_id, actor=_reader(uuid.uuid4()))
 
 
 @pytest.mark.asyncio

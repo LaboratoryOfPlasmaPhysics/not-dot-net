@@ -341,6 +341,7 @@ def import_personnel_csv(path: str, dry_run: bool = False):
 async def _import_personnel_csv(path: str, dry_run: bool):
     from not_dot_net.backend.db import init_db, create_db_and_tables
     from not_dot_net.backend.personnel_import import import_personnel, load_clean_csv
+    from not_dot_net.backend.permissions import SYSTEM_ACTOR
     import not_dot_net.backend.tenure_service  # noqa: F401 — register UserTenure
 
     records = load_clean_csv(path)
@@ -357,7 +358,7 @@ async def _import_personnel_csv(path: str, dry_run: bool):
         # Production schemas are Alembic-managed; create_all here would
         # pre-create new tables and make the pending migration fail.
         await create_db_and_tables()
-    print(await import_personnel(records))
+    print(await import_personnel(records, actor=SYSTEM_ACTOR))
 
 
 if __name__ in {"__main__", "__mp_main__"}:

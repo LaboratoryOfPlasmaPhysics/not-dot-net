@@ -5,8 +5,9 @@ from nicegui import ui
 from not_dot_net.backend.permissions import check_permission
 from not_dot_net.backend.email_templates import (
     EMAIL_EVENTS, DEFAULT_TEMPLATES, DEFAULT_LAYOUT, EmailTemplate,
-    MailTemplatesConfig, mail_templates_config, _render, COMMON_VARIABLES,
+    MailTemplatesConfig, mail_templates_config, _render, COMMON_VARIABLES, save_mail_templates,
 )
+from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.i18n import t
 
 
@@ -21,20 +22,20 @@ async def render(user) -> None:
     ui.label(t("email_templates_help")).classes("text-sm text-grey mb-2")
 
     with ui.expansion(t("email_layout"), icon="dashboard_customize").classes("w-full"):
-        _layout_editor(cfg)
+        _layout_editor(cfg, user)
 
     for group, events in groups.items():
         ui.label(group).classes("text-weight-bold mt-2")
         for ev in events:
             with ui.expansion(ev.label, icon="mail").classes("w-full"):
-                _event_editor(cfg, ev)
+                _event_editor(cfg, ev, user)
 
 
 def _current(cfg: MailTemplatesConfig, key: str) -> EmailTemplate:
     return cfg.overrides.get(key) or DEFAULT_TEMPLATES[key]
 
 
-def _event_editor(cfg: MailTemplatesConfig, ev) -> None:
+def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
     tmpl = _current(cfg, ev.key)
     subject = ui.input(t("subject"), value=tmpl.subject).props("stack-label").classes("w-full")
     body = ui.codemirror(value=tmpl.body, language="html").classes("w-full grow") \
@@ -56,12 +57,20 @@ def _event_editor(cfg: MailTemplatesConfig, ev) -> None:
 
     async def save():
         cfg.overrides[ev.key] = EmailTemplate(subject=subject.value, body=body.value)
-        await mail_templates_config.set(cfg)
+        try:
+            await save_mail_templates(cfg, actor=user)
+        except PermissionError as exc:
+            notify_error(exc)
+            return
         ui.notify(t("saved"), type="positive")
 
     async def reset():
         cfg.overrides.pop(ev.key, None)
-        await mail_templates_config.set(cfg)
+        try:
+            await save_mail_templates(cfg, actor=user)
+        except PermissionError as exc:
+            notify_error(exc)
+            return
         d = DEFAULT_TEMPLATES[ev.key]
         subject.value = d.subject
         body.value = d.body
@@ -73,7 +82,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev) -> None:
         ui.button(t("reset_to_default"), on_click=reset).props("flat color=negative")
 
 
-def _layout_editor(cfg: MailTemplatesConfig) -> None:
+def _layout_editor(cfg: MailTemplatesConfig, user) -> None:
     ui.label(t("email_layout_help")).classes("text-xs text-grey")
     layout = ui.codemirror(value=cfg.layout or DEFAULT_LAYOUT, language="html") \
         .classes("w-full grow").style("min-height:0")
@@ -93,12 +102,20 @@ def _layout_editor(cfg: MailTemplatesConfig) -> None:
 
     async def save():
         cfg.layout = layout.value
-        await mail_templates_config.set(cfg)
+        try:
+            await save_mail_templates(cfg, actor=user)
+        except PermissionError as exc:
+            notify_error(exc)
+            return
         ui.notify(t("saved"), type="positive")
 
     async def reset():
         cfg.layout = DEFAULT_LAYOUT
-        await mail_templates_config.set(cfg)
+        try:
+            await save_mail_templates(cfg, actor=user)
+        except PermissionError as exc:
+            notify_error(exc)
+            return
         layout.value = DEFAULT_LAYOUT
         ui.notify(t("reset_done"), type="info")
 

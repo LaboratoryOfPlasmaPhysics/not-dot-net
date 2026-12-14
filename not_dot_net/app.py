@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from nicegui import app, ui
+from starlette.responses import Response
 
 from not_dot_net.backend.db import init_db, create_db_and_tables
 from not_dot_net.backend.migrate import bootstrap_schema
@@ -147,6 +148,9 @@ def create_app(
 
         from not_dot_net.backend.auth.ldap import start_connection_reaper
         start_connection_reaper()
+        if not dev_mode:
+            from not_dot_net.frontend.setup_wizard import announce_setup_link
+            await announce_setup_link()
         logger.info("Startup complete")
 
     async def shutdown():
@@ -168,6 +172,21 @@ def create_app(
     app.on_startup(startup)
     app.on_shutdown(shutdown)
 
+    @app.middleware("http")
+    async def refuse_oversized_uploads(request, call_next):
+        # simplify: trusts Content-Length; a chunked body without one still gets spooled.
+        declared = request.headers.get("content-length", "")
+        if "/upload/" in request.url.path and declared.isdigit() and int(declared) > await upload_ceiling_bytes():
+            return Response(status_code=413)
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def keep_urls_on_this_site(request, call_next):
+        # Newcomer links live in the path; another site must never see them (SR-7).
+        response = await call_next(request)
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        return response
+
     app.include_router(login_router)
     app.include_router(floorplan_router)
     app.include_router(directory_router)
@@ -187,6 +206,28 @@ def create_app(
     setup_change_password()
 
 
+async def upload_ceiling_bytes() -> int:
+    """No upload the app accepts is bigger than its largest configured limit
+    (plus multipart framing); anything larger is refused unread (SR-4)."""
+    from not_dot_net.backend.workflow_config import workflows_config
+    from not_dot_net.config import files_config
+    from not_dot_net.frontend.floorplan import FLOORPLAN_MAX_UPLOAD_MB
+    largest_mb = max((await workflows_config.get()).max_upload_size_mb,
+                     (await files_config.get()).profile_photo_max_size_mb,
+                     FLOORPLAN_MAX_UPLOAD_MB)
+    return (largest_mb + 1) * 1024 * 1024
+
+
+def refuse_dev_mode_on_network(host: str) -> None:
+    """Dev mode logs in admin/admin and opens CORS: loopback only (SR-9)."""
+    if "DATABASE_URL" in os.environ or host in ("localhost", "127.0.0.1", "::1"):
+        return
+    raise SystemExit(
+        f"No DATABASE_URL, so this is dev mode (admin/admin). Refusing to listen on {host}: "
+        "set DATABASE_URL, or serve with --host localhost."
+    )
+
+
 def main(
     host: str = "localhost",
     port: int = 8088,
@@ -195,6 +236,7 @@ def main(
     ssl_keyfile: str | None = None,
     seed_fake_users: bool = False,
 ) -> None:
+    refuse_dev_mode_on_network(host)
     create_app(secrets_file, _seed_fake_users=seed_fake_users)
     from not_dot_net.backend.secrets import read_secrets_file
     secrets = read_secrets_file(Path(secrets_file))

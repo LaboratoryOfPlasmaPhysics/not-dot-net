@@ -159,13 +159,16 @@ def _stored_employer(rec: ContractRecord) -> str:
     return rec.employer or "Unknown"
 
 
-async def import_personnel(records: Iterable[ContractRecord]) -> ImportSummary:
+async def import_personnel(records: Iterable[ContractRecord], *, actor) -> ImportSummary:
     """Upsert one inactive User per person and one UserTenure per contract.
 
     Idempotent: people match by email; tenures already present
     (same start_date + status + employer) are skipped. A contract overlapping
     one already recorded is skipped and counted, as add_tenure would refuse it.
     """
+    from not_dot_net.backend.permissions import is_superuser_now
+    if not await is_superuser_now(actor):
+        raise PermissionError("Only superusers can import personnel")
     records = list(records)
     summary = ImportSummary(rows_total=len(records))
 
