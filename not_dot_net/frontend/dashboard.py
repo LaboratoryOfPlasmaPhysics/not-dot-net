@@ -25,7 +25,7 @@ from not_dot_net.backend.workflow_engine import (
     effective_assignee, get_current_step_config, get_step_progress, request_display_name,
 )
 from not_dot_net.config import dashboard_config, step_display
-from not_dot_net.frontend.i18n import format_datetime, format_short_date, t
+from not_dot_net.frontend.i18n import format_datetime, format_short_date, get_locale, t
 from not_dot_net.frontend.workflow_step import (
     event_label,
     render_step_progress,
@@ -96,7 +96,7 @@ async def _render_pages_section(container):
 
 
 async def _workflow_labels() -> dict[str, str]:
-    cfg = await workflows_config.get()
+    cfg = (await workflows_config.get()).localized(get_locale())
     return {k: wf.label for k, wf in cfg.workflows.items()}
 
 
@@ -263,7 +263,7 @@ async def _render_requests_table(container, requests):
             ui.label(t("no_requests")).classes("text-grey")
             return
 
-        cfg = await workflows_config.get()
+        cfg = (await workflows_config.get()).localized(get_locale())
         wf_labels = await _workflow_labels()
         dash_cfg = await dashboard_config.get()
         events_by_req = await list_events_batch([req.id for req in requests])
@@ -422,7 +422,7 @@ async def _render_actionable(container, user: User):
             await _render_quick_actions(user)
             return
 
-        cfg = await workflows_config.get()
+        cfg = (await workflows_config.get()).localized(get_locale())
         wf_labels = await _workflow_labels()
         dash_cfg = await dashboard_config.get()
 

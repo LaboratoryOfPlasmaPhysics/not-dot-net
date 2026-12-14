@@ -11,7 +11,7 @@ from not_dot_net.backend.users import dev_mode
 from not_dot_net.backend.workflow_config import workflows_config
 from not_dot_net.backend.workflow_engine import request_display_name
 from not_dot_net.backend.workflow_models import WorkflowRequest
-from not_dot_net.frontend.i18n import format_datetime, t
+from not_dot_net.frontend.i18n import format_datetime, get_locale, t
 
 
 def render():
@@ -83,7 +83,7 @@ async def _failed_effects(status: OperationsStatus) -> None:
         ui.label(t("ops_none")).classes("text-grey")
         return
     requests = await _requests_by_id({e.request_id for e in status.failed_effects})
-    labels = {k: wf.label for k, wf in (await workflows_config.get()).workflows.items()}
+    labels = {k: wf.label for k, wf in (await workflows_config.get()).localized(get_locale()).workflows.items()}
     ui.label(t("ops_failed_ad_steps_help")).classes("text-sm text-grey-8")
     for effect in status.failed_effects:
         req = requests.get(effect.request_id)

@@ -170,3 +170,33 @@ def default_workflows() -> dict[str, WorkflowConfig]:
             ],
         ),
     }
+
+
+def default_workflow_translations() -> dict[str, dict[str, str]]:
+    """locale -> {text as written in the config: text shown}, for the names above.
+
+    Keyed on the text, like the Services glossary, so a config saved before
+    translations existed is covered too.
+    """
+    return {
+        "fr": {
+            "VPN Access": "Accès VPN",
+            "Request": "Demande",
+            "Approval": "Validation",
+            "Onboarding": "Arrivée",
+            "Initiation": "Lancement",
+            "Newcomer information": "Informations de la personne qui arrive",
+            "Admin validation": "Validation administrative",
+            "IT account creation": "Création du compte informatique",
+            "Submission": "Dépôt",
+            "Director approval": "Validation de la direction",
+            "ID document": "Pièce d'identité",
+            "Internship agreement": "Convention de stage",
+            "Photo": "Photo",
+            "PhD enrollment certificate": "Certificat d'inscription en doctorat",
+            "Bank details (RIB)": "RIB (relevé d'identité bancaire)",
+        },
+        "en": {
+            "Ordre de Mission": "Mission order",
+        },
+    }

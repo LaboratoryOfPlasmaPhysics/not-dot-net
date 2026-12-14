@@ -21,7 +21,7 @@ from not_dot_net.backend.db import User, session_scope
 from not_dot_net.backend.email_templates import render_email
 from not_dot_net.backend.mail import send_mail
 from not_dot_net.config import org_config
-from not_dot_net.frontend.i18n import apply_client_locale, t
+from not_dot_net.frontend.i18n import apply_client_locale, get_locale, t
 from not_dot_net.frontend.public_page import public_header
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.step_uploads import make_upload_handler
@@ -109,7 +109,7 @@ def setup():
                 ui.label(t("token_expired_help")).classes("text-sm text-grey")
             return
 
-        cfg = await workflows_config.get()
+        cfg = (await workflows_config.get()).localized(get_locale())
         wf = cfg.workflows.get(req.type)
         if not wf:
             ui.label(t("token_expired"))

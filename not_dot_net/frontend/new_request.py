@@ -24,7 +24,7 @@ from not_dot_net.backend.workflow_uploads import (
     validate_upload,
 )
 from not_dot_net.config import WorkflowStepConfig
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.i18n import get_locale, t
 from not_dot_net.frontend.workflow_step import render_step_form
 
 _CLONE_DATE_FIELDS = {"departure_date", "return_date", "start_date", "end_date"}
@@ -150,7 +150,7 @@ async def _create_and_submit_request(
 
 async def render(user: User):
     """Render the new request tab content."""
-    cfg = await workflows_config.get()
+    cfg = (await workflows_config.get()).localized(get_locale())
     max_upload_size_mb = cfg.max_upload_size_mb
     clone = app.storage.user.pop("clone_prefill", None)
     container = ui.column().classes("w-full")

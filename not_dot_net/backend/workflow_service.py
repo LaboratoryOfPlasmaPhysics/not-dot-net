@@ -56,6 +56,8 @@ from not_dot_net.backend.workflow_models import (
     WorkflowRequest,
 )
 from not_dot_net.config import org_config
+from not_dot_net.backend.user_errors import user_error
+
 logger = logging.getLogger(__name__)
 
 CREATE_WORKFLOWS = permission("create_workflows", "Create workflows", "Start new workflow requests")
@@ -379,7 +381,7 @@ async def submit_step(
         # possibly re-run AD effects), and a rejected request could be
         # "approved" back into completed.
         if req.status != RequestStatus.IN_PROGRESS:
-            raise ValueError(f"Cannot act on a request with status '{req.status}'")
+            raise user_error(ValueError, "Cannot act on a request with status '{status}'", status=req.status)
 
         wf = await _get_workflow_config(req.type)
 
@@ -687,7 +689,7 @@ async def save_draft(
             raise ValueError(f"Request {request_id} not found")
 
         if req.status != RequestStatus.IN_PROGRESS:
-            raise ValueError(f"Cannot act on a request with status '{req.status}'")
+            raise user_error(ValueError, "Cannot act on a request with status '{status}'", status=req.status)
 
         wf = await _get_workflow_config(req.type)
 

@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 
 from not_dot_net.backend.db import AuthMethod, User, session_scope
 from not_dot_net.backend.tenure_service import UserTenure, periods_overlap
+from not_dot_net.backend.user_errors import user_error
 
 # Imported ex-staff cannot log in: no usable password, inactive account.
 NO_LOGIN_PASSWORD = "!imported-archive-no-login"
@@ -56,7 +57,8 @@ def _iso_date(value: str, *, field: str, line: int) -> date | None:
     try:
         return date.fromisoformat(value)
     except ValueError:
-        raise ValueError(f"row {line}: {field} must be ISO YYYY-MM-DD, got {value!r}") from None
+        raise user_error(ValueError, "row {line}: {field} must be ISO YYYY-MM-DD, got {value!r}",
+                         line=line, field=field, value=value) from None
 
 
 def parse_clean_rows(rows: Iterable[dict]) -> list[ContractRecord]:
@@ -65,11 +67,13 @@ def parse_clean_rows(rows: Iterable[dict]) -> list[ContractRecord]:
     for line, row in enumerate(rows, start=2):  # line 1 is the header
         missing = [c for c in REQUIRED_COLUMNS if not _clean(row, c)]
         if missing:
-            raise ValueError(f"row {line}: missing required column(s): {', '.join(missing)}")
+            raise user_error(ValueError, "row {line}: missing required column(s): {missing}",
+                             line=line, missing=", ".join(missing))
         start = _iso_date(_clean(row, "start_date"), field="start_date", line=line)
         end = _iso_date(_clean(row, "end_date"), field="end_date", line=line)
         if end is not None and end < start:
-            raise ValueError(f"row {line}: end_date {end} is before start_date {start}")
+            raise user_error(ValueError, "row {line}: end_date {end} is before start_date {start}",
+                             line=line, end=end, start=start)
         records.append(
             ContractRecord(
                 first_name=_clean(row, "first_name"),

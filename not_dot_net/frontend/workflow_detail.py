@@ -72,7 +72,7 @@ def setup():
             _render_not_found()
             return
 
-        cfg = await workflows_config.get()
+        cfg = (await workflows_config.get()).localized(get_locale())
         wf = cfg.workflows.get(req.type)
         if wf is None:
             _render_not_found()

@@ -6,6 +6,8 @@ country code (`+44 ...`) parse correctly regardless of the default region.
 
 import phonenumbers
 
+from not_dot_net.backend.user_errors import user_error
+
 
 DEFAULT_REGION = "FR"
 
@@ -31,7 +33,7 @@ def format_phone_e164(value: str, region: str = DEFAULT_REGION) -> str:
     try:
         parsed = phonenumbers.parse(value, region)
     except phonenumbers.NumberParseException as e:
-        raise ValueError(f"Could not parse phone number: {e}") from e
+        raise user_error(ValueError, "Could not parse phone number: {error}", error=e) from e
     if not phonenumbers.is_valid_number(parsed):
-        raise ValueError(f"Invalid phone number: {value!r}")
+        raise user_error(ValueError, "Invalid phone number: {value!r}", value=value)
     return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)

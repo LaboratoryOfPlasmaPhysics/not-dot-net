@@ -14,7 +14,8 @@ import logging
 
 from nicegui import ui
 
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.error_translations import ERROR_TRANSLATIONS
+from not_dot_net.frontend.i18n import get_locale, t
 
 logger = logging.getLogger("not_dot_net.errors")
 
@@ -49,10 +50,17 @@ def user_facing_message(exc: Exception) -> str:
         logger.warning("AD operation failed: %s", exc)
         return t("ad_operation_failed")
     if isinstance(exc, _domain_exception_types()):
-        return str(exc)
+        return translated_message(exc, get_locale())
 
     logger.exception("Unhandled error surfaced to a user: %s", exc)
     return t("unexpected_error")
+
+
+def translated_message(exc: Exception, locale: str) -> str:
+    """`exc`'s authored message in `locale`, or as written when untranslated (UX-4)."""
+    template = getattr(exc, "template", str(exc))
+    translation = ERROR_TRANSLATIONS.get(locale, {}).get(template)
+    return translation.format(**getattr(exc, "values", {})) if translation else str(exc)
 
 
 def notify_error(exc: Exception) -> None:

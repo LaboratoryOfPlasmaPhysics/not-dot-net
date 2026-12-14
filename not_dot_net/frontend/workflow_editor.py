@@ -12,9 +12,9 @@ from yaml import safe_dump, safe_load
 from not_dot_net.backend.audit import log_audit
 from not_dot_net.backend.permissions import get_permissions
 from not_dot_net.backend.roles import roles_config
-from not_dot_net.backend.workflow_config import workflows_config, WorkflowsConfig
+from not_dot_net.backend.workflow_config import config_texts, workflows_config, WorkflowsConfig
 from not_dot_net.config import FieldConfig, FieldRef, NotificationRuleConfig, StepEffectConfig, WorkflowConfig, WorkflowStepConfig, resolve_field_ref
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.i18n import SUPPORTED_LOCALES, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.widgets import confirm_dialog
 from not_dot_net.frontend.workflow_editor_options import (
@@ -98,8 +98,11 @@ class WorkflowEditorDialog:
         with self.dialog, ui.card().classes("w-full h-full"):
             with ui.row().classes("w-full items-center justify-between"):
                 ui.label(t("workflows_editor")).classes("text-h6")
-                ui.button(icon="code", on_click=self._open_yaml_view
-                          ).props("flat dense").tooltip(t("yaml_advanced"))
+                with ui.row().classes("gap-1"):
+                    ui.button(icon="translate", on_click=self.open_translations
+                              ).props("flat dense").tooltip(t("workflow_translations")).mark("workflow-translations")
+                    ui.button(icon="code", on_click=self._open_yaml_view
+                              ).props("flat dense").tooltip(t("yaml_advanced"))
             self._body_container = ui.column().classes("w-full grow")
             with ui.row().classes("w-full justify-between items-center"):
                 self._warnings_label = ui.label("").classes("text-orange-10 text-sm")
@@ -1072,6 +1075,36 @@ class WorkflowEditorDialog:
                 ui.button(t("ok"), on_click=confirm).props("color=primary")
                 ui.button(t("cancel"), on_click=dlg.close).props("flat")
         dlg.open()
+
+    # --- translations of the names (UX-4) ---
+
+    def set_translation(self, locale: str, text: str, value: str) -> None:
+        glossary = self.working_copy.translations.setdefault(locale, {})
+        if value.strip():
+            glossary[text] = value.strip()
+        else:
+            glossary.pop(text, None)
+        self._update_save_dirty_indicator()
+
+    def open_translations(self) -> None:
+        self._collect_widget_state()
+        glossaries = self.working_copy.translations
+        with ui.dialog() as dialog, ui.card().classes("w-full max-w-3xl"):
+            ui.label(t("workflow_translations")).classes("text-h6")
+            ui.label(t("workflow_translations_help")).classes("text-sm text-grey-8")
+            with ui.grid(columns=1 + len(SUPPORTED_LOCALES)).classes("w-full items-center gap-2"):
+                ui.label("")
+                for locale in SUPPORTED_LOCALES:
+                    ui.label(locale.upper()).classes("text-bold")
+                for text in config_texts(self.working_copy):
+                    ui.label(text)
+                    for locale in SUPPORTED_LOCALES:
+                        ui.input(value=glossaries.get(locale, {}).get(text, ""), placeholder=text,
+                                 on_change=lambda e, loc=locale, txt=text: self.set_translation(loc, txt, e.value or ""),
+                                 ).props("dense outlined")
+            with ui.row().classes("w-full justify-end"):
+                ui.button(t("close"), on_click=dialog.close).props("flat")
+        dialog.open()
 
     # --- validation & dirty tracking ---
 

@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from not_dot_net.backend.db import session_scope
 from not_dot_net.backend.page_models import Page
 from not_dot_net.backend.permissions import check_permission, permission
+from not_dot_net.backend.user_errors import user_error
 
 MANAGE_PAGES = permission("manage_pages", "Manage pages", "Create/edit/delete custom pages")
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -66,7 +67,7 @@ async def create_page(
     slug = _validate_slug(slug)
     existing = await get_page(slug)
     if existing is not None:
-        raise ValueError(f"Page with slug '{slug}' already exists")
+        raise user_error(ValueError, "Page with slug '{slug}' already exists", slug=slug)
 
     async with session_scope() as session:
         page = Page(
@@ -82,7 +83,7 @@ async def create_page(
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
-            raise ValueError(f"Page with slug '{slug}' already exists") from exc
+            raise user_error(ValueError, "Page with slug '{slug}' already exists", slug=slug) from exc
         await session.refresh(page)
     await _audit_page("create", page, actor)
     return page
@@ -106,7 +107,7 @@ async def update_page(page_id: uuid.UUID, actor=None, **kwargs) -> Page:
                     select(Page.id).where(Page.slug == value, Page.id != page_id)
                 )
                 if existing.scalar_one_or_none() is not None:
-                    raise ValueError(f"Page with slug '{value}' already exists")
+                    raise user_error(ValueError, "Page with slug '{slug}' already exists", slug=value)
             setattr(page, key, value)
         try:
             await session.commit()

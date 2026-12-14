@@ -14,6 +14,7 @@ from not_dot_net.backend.office_availability import is_covered, list_availabilit
 from not_dot_net.backend.permissions import check_permission, has_permissions, permission
 from not_dot_net.backend.workflow_models import RequestStatus, WorkflowRequest
 from not_dot_net.config import bookings_config, org_config
+from not_dot_net.backend.user_errors import user_error
 
 MANAGE_BOOKINGS = permission("manage_bookings", "Manage bookings", "Create/edit/delete resources and software")
 
@@ -79,7 +80,7 @@ async def create_resource(name: str, resource_type: str, description: str = "",
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
-            raise ValueError(f"Resource name '{name}' already exists") from exc
+            raise user_error(ValueError, "Resource name '{name}' already exists", name=name) from exc
         await session.refresh(resource)
 
     from not_dot_net.backend.audit import log_audit
@@ -278,9 +279,8 @@ async def set_resource_status(resource_id: uuid.UUID, new_status, actor=None,
             raise ValueError(f"Resource {resource_id} not found")
         current = ResourceStatus(resource.status)
         if target not in ALLOWED_TRANSITIONS[current]:
-            raise BookingValidationError(
-                f"Cannot change status from {current.value} to {target.value}"
-            )
+            raise user_error(BookingValidationError, "Cannot change status from {current} to {target}",
+                             current=current.value, target=target.value)
         old = resource.status
         resource.status = target.value
         await session.commit()
@@ -399,12 +399,11 @@ async def create_booking(
     minimum_lead_days = cfg.minimum_lead_days
     earliest_start = date.today() + timedelta(days=minimum_lead_days)
     if start_date < earliest_start:
-        raise BookingValidationError(
-            f"Bookings must start at least {minimum_lead_days} days from today"
-        )
+        raise user_error(BookingValidationError, "Bookings must start at least {days} days from today",
+                         days=minimum_lead_days)
     max_booking_days = cfg.max_booking_days
     if (end_date - start_date).days > max_booking_days:
-        raise BookingValidationError(f"Booking cannot exceed {max_booking_days} days")
+        raise user_error(BookingValidationError, "Booking cannot exceed {days} days", days=max_booking_days)
 
     async with session_scope() as session:
         async with session.begin():
@@ -433,9 +432,9 @@ async def create_booking(
                 )
             )
             if conflicts.scalars().first():
-                raise BookingConflictError(
-                    f"This resource is already booked or within the {setup_buffer_days}-day setup buffer"
-                )
+                raise user_error(BookingConflictError,
+                                 "This resource is already booked or within the {days}-day setup buffer",
+                                 days=setup_buffer_days)
 
             booking = Booking(
                 resource_id=resource_id,
@@ -519,9 +518,9 @@ async def migrate_booking(booking_id: uuid.UUID, new_resource_id: uuid.UUID,
                 )
             )
             if conflicts.scalars().first():
-                raise BookingConflictError(
-                    f"'{target.name}' is already booked or within the setup buffer in that period"
-                )
+                raise user_error(BookingConflictError,
+                                 "'{name}' is already booked or within the setup buffer in that period",
+                                 name=target.name)
             user = await session.get(User, booking.user_id)
             old_name = old_resource.name if old_resource else "?"
             booking.resource_id = new_resource_id

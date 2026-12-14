@@ -16,8 +16,8 @@ from not_dot_net.backend.personnel_import import import_personnel, parse_clean_c
 from not_dot_net.backend.permissions import SUPERUSER_ONLY_SECTIONS, check_settings_access, is_superuser_now
 from not_dot_net.frontend.admin_email_templates import render as render_email_templates
 from not_dot_net.frontend.admin_roles import render as render_roles
-from not_dot_net.frontend.i18n import format_datetime, t
-from not_dot_net.frontend.errors import notify_error
+from not_dot_net.frontend.i18n import format_datetime, get_locale, t
+from not_dot_net.frontend.errors import notify_error, translated_message
 from not_dot_net.frontend.field_definitions_editor import render as render_field_definitions
 from not_dot_net.frontend.vocabularies_editor import render as render_vocabularies
 from not_dot_net.frontend.widgets import chip_list_editor, confirm_dialog, keyed_chip_editor
@@ -368,7 +368,7 @@ async def _handle_personnel_import_upload(e, *, user):
         records = parse_clean_csv_text(text)
     except ValueError as exc:
         logger.warning("Personnel import: invalid CSV: %s", exc)
-        ui.notify(f"{t('personnel_import_invalid')}: {exc}", color="negative")
+        ui.notify(f"{t('personnel_import_invalid')}: {translated_message(exc, get_locale())}", color="negative")
         return
     try:
         summary = await import_personnel(records, actor=user)

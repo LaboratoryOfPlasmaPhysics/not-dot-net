@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from not_dot_net.backend.db import session_scope
 from not_dot_net.backend.floorplan_models import FloorPlan, MapPoint
 from not_dot_net.backend.permissions import check_permission, permission
+from not_dot_net.backend.user_errors import user_error
 
 MANAGE_FLOORPLANS = permission(
     "manage_floorplans", "Manage floor plans",
@@ -98,7 +99,7 @@ async def create_floor_plan(name: str, content: bytes, actor=None) -> FloorPlan:
                 await session.commit()
             except IntegrityError as exc:
                 await session.rollback()
-                raise ValueError(f"Floor plan name '{name}' already exists") from exc
+                raise user_error(ValueError, "Floor plan name '{name}' already exists", name=name) from exc
             await session.refresh(fp)
     except Exception:
         image_path.unlink(missing_ok=True)
