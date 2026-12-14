@@ -17,6 +17,8 @@ from not_dot_net.backend.permissions import SUPERUSER_ONLY_SECTIONS, check_setti
 from not_dot_net.frontend.admin_email_templates import render as render_email_templates
 from not_dot_net.frontend.admin_roles import render as render_roles
 from not_dot_net.frontend.i18n import format_datetime, get_locale, t
+from not_dot_net.frontend.setting_texts import SETTING_TEXTS
+from not_dot_net.frontend.admin_services import render_services_editor
 from not_dot_net.frontend.errors import notify_error, translated_message
 from not_dot_net.frontend.field_definitions_editor import render as render_field_definitions
 from not_dot_net.frontend.vocabularies_editor import render as render_vocabularies
@@ -63,8 +65,19 @@ def _is_complex(schema: type[BaseModel]) -> bool:
 # Sections edited by a dedicated screen (above, or their own tab for
 # ad_account); the generic loop would show them a second time.
 _SECTIONS_WITH_OWN_EDITOR = {"vocabularies", "field_definitions", "mail_templates", "roles", "ad_account"}
-def _field_label(name: str, field_info) -> str:
-    return field_info.title or name.replace("_", " ").capitalize()
+
+
+def _field_texts(prefix: str, name: str, field_info) -> tuple[str, str | None]:
+    """(label, help) in the reader's language; else the schema's, else the name (UX-12)."""
+    texts = SETTING_TEXTS.get(get_locale(), {}).get(f"{prefix}.{name}")
+    if texts:
+        return texts
+    return field_info.title or name.replace("_", " ").capitalize(), field_info.description
+
+
+def _widget_kind(field_info) -> str | None:
+    extra = field_info.json_schema_extra
+    return extra.get("widget") if isinstance(extra, dict) else None
 
 
 def section_title_key(prefix: str) -> str:
@@ -135,6 +148,10 @@ async def render(user):
                 ).props("color=primary")
             elif prefix in SUPERUSER_ONLY_SECTIONS and not await is_superuser_now(user):
                 ui.label(t("superuser_only_section")).classes("text-sm text-grey")
+            elif prefix == "services":
+                await render_services_editor(user)
+                with ui.expansion(t("services_advanced")).classes("w-full"):
+                    await _render_yaml_editor(prefix, cfg_section, current, user)
             elif _is_complex(schema):
                 await _render_yaml_editor(prefix, cfg_section, current, user)
             else:
@@ -157,10 +174,12 @@ async def _render_form(prefix, cfg_section, current, user):
         annotation = field_info.annotation
         value = data.get(field_name, field_info.default)
 
-        hint = field_info.description
-        label = _field_label(field_name, field_info)
+        label, hint = _field_texts(prefix, field_name, field_info)
 
-        if annotation is bool:
+        if _widget_kind(field_info) == "weekdays":
+            widget = ui.select({day: t(f"weekday_{day}") for day in range(7)}, multiple=True,
+                               value=list(value or []), label=label).props("use-chips").classes("w-full")
+        elif annotation is bool:
             widget = ui.switch(label, value=value)
         elif _is_enum(annotation):
             options = {m.value: m.value for m in annotation}

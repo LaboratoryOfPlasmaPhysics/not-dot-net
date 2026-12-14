@@ -202,6 +202,7 @@ class DashboardConfig(BaseModel):
     urgency_aging_days: int = 7
     digest_weekdays: list[int] = Field(
         default=[0],
+        json_schema_extra={"widget": "weekdays"},
         description="Days (0 = Monday … 6 = Sunday) when each approver is emailed the "
                     "requests waiting on them. Empty turns the email off.",
     )
