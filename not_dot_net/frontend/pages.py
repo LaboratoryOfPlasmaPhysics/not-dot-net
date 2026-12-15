@@ -96,8 +96,9 @@ class _PagesTab:
                 ui.label(t("pages_empty")).classes("text-grey")
                 return
             search = ui.input(placeholder=t("page_search"), value=self.query).props(
-                f'outlined dense clearable debounce=200 aria-label="{t("page_search")}"'
+                "outlined dense clearable debounce=200"
             ).classes("w-full max-w-md mb-2").mark("page-search")
+            search.props["aria-label"] = t("page_search")
             with search.add_slot("prepend"):
                 ui.icon("search")
             listing = ui.column().classes("w-full gap-0").mark("pages-listing")
@@ -140,12 +141,13 @@ class _PagesTab:
                     "click", partial(self.open_slug, page.slug), js_handler=_IN_PLACE_CLICK)
                 if self.can_manage:
                     with ui.row().classes("gap-1 no-wrap"):
-                        ui.button(icon="edit", on_click=lambda p=page: self.edit(p)).props(
-                            f'flat dense round color=primary size=sm aria-label="{t("edit_named", name=page.title)}"'
-                        ).tooltip(t("edit")).mark("page-edit")
-                        ui.button(icon="delete", on_click=lambda p=page: self.ask_delete(p)).props(
-                            f'flat dense round color=negative size=sm aria-label="{t("delete_named", name=page.title)}"'
-                        ).tooltip(t("delete")).mark("page-delete")
+                        edit = ui.button(icon="edit", on_click=lambda p=page: self.edit(p)).props(
+                            "flat dense round color=primary size=sm").tooltip(t("edit")).mark("page-edit")
+                        delete = ui.button(icon="delete", on_click=lambda p=page: self.ask_delete(p)).props(
+                            "flat dense round color=negative size=sm").tooltip(t("delete")).mark("page-delete")
+                        # Set, not parsed from a props string: a quote in a title would inject props.
+                        edit.props["aria-label"] = t("edit_named", name=page.title)
+                        delete.props["aria-label"] = t("delete_named", name=page.title)
 
     def ask_delete(self, page) -> None:
         question = t("confirm_delete_page" if page.published else "confirm_delete_draft", title=page.title)
@@ -246,8 +248,8 @@ async def _show_editor(user: User, page=None, on_saved=None):
             dialog.close()
 
     # Persistent: Escape or a click outside would drop the text typed.
-    with ui.dialog().props(f'maximized persistent aria-label="{name}"') as dialog, \
-            ui.card().classes("w-full h-full"):
+    with ui.dialog().props("maximized persistent") as dialog, ui.card().classes("w-full h-full"):
+        dialog.props["aria-label"] = name  # set, not parsed: the title may hold a quote
         with ui.row().classes("items-start gap-3 w-full"):
             title_input = ui.input(
                 t("page_title"), value=page.title if editing else "",

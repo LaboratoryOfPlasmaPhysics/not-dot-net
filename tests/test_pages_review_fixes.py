@@ -211,3 +211,31 @@ async def test_drafts_block_rows_have_no_draft_badge(user: User):
     await user.should_see(marker="page-search")
     assert not [e for e in user.client.elements.values()
                 if isinstance(e, ui.badge) and e.text == t("page_draft")]
+
+
+# A title is data: it must never be parsed into element props.
+
+EVIL = 'x" :onclick="alert(1)'
+
+
+async def test_a_quote_in_a_title_does_not_inject_props(user: User):
+    await create_page(title=EVIL, slug="evil", content="x", author_id=None, actor=SYSTEM_ACTOR)
+    await _login(user, "ed@test.dev", role="editor")
+    await user.open("/?tab=pages")
+    await user.should_see(marker="page-search")
+    edit, delete = _one(user, "page-edit"), _one(user, "page-delete")
+    assert edit.props["aria-label"] == t("edit_named", name=EVIL)
+    assert delete.props["aria-label"] == t("delete_named", name=EVIL)
+    assert not [k for e in (edit, delete) for k in e.props if k.startswith(":")]
+
+
+async def test_a_quote_in_a_title_does_not_inject_props_into_the_editor(user: User):
+    await create_page(title=EVIL, slug="evil", content="x", author_id=None, actor=SYSTEM_ACTOR)
+    await _login(user, "ed@test.dev", role="editor")
+    await user.open("/?tab=pages")
+    await user.should_see(marker="page-search")
+    user.find(marker="page-edit").click()
+    await user.should_see(marker="page-save")
+    [editor] = [d for d in user.find(ui.dialog).elements if "maximized" in d.props]
+    assert editor.props["aria-label"] == t("edit_named", name=EVIL)
+    assert not [k for k in editor.props if k.startswith(":")]
