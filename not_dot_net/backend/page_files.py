@@ -42,3 +42,8 @@ def save_page_file(page_id, name: str, content: bytes) -> None:
 
 def delete_page_files(page_id) -> None:
     shutil.rmtree(_root() / str(page_id), ignore_errors=True)
+
+
+def page_file_count(page_id) -> int:
+    folder = _root() / str(page_id)
+    return sum(1 for f in folder.iterdir() if f.is_file()) if folder.is_dir() else 0

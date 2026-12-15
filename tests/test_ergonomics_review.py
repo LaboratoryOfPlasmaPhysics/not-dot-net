@@ -83,13 +83,10 @@ async def test_page_icon_buttons_have_a_name(user: UiUser):
 async def test_page_editor_does_not_close_on_escape(user: UiUser):
     @ui.page("/_pages_editor")
     async def _page():
-        await pages._show_editor(ui.column(), ADMIN)
+        await pages._show_editor(ADMIN)
 
     await user.open("/_pages_editor")
-    dialog = next(iter(user.find(ui.dialog).elements))
-    assert "persistent" in dialog.props
+    [editor] = [d for d in user.find(ui.dialog).elements if "maximized" in d.props]
+    assert "persistent" in editor.props
 
 
-def test_page_editor_knows_when_something_was_typed():
-    assert not pages._is_dirty(("Title", "body"), ("Title", "body"))
-    assert pages._is_dirty(("Title", "body"), ("Title", "body!"))

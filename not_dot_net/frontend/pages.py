@@ -1,11 +1,15 @@
-"""Pages tab — list custom pages, inline editor for authorized users."""
+"""Pages tab — list custom pages, read one in place, inline editor for authorized users."""
 
+import json
 import re
+from functools import partial
+from urllib.parse import quote
 
 from nicegui import ui
 
 
 from not_dot_net.backend.db import User
+from not_dot_net.backend.page_files import page_file_count
 from not_dot_net.backend.page_service import (
     MANAGE_PAGES,
     create_page,
@@ -18,7 +22,14 @@ from not_dot_net.backend.permissions import check_permission, has_permissions
 from not_dot_net.frontend.i18n import t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.page_content import page_markdown, section_block
+from not_dot_net.frontend.public_page import visible_page
 from not_dot_net.frontend.widgets import confirm_dialog, one_at_a_time
+
+# A plain click opens the page in place, so the list keeps its search; a
+# ctrl/middle click still follows the href into a new tab.
+_IN_PLACE_CLICK = """(e) => {
+  if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); emit(); }
+}"""
 
 
 def _slugify(text: str) -> str:
@@ -28,124 +39,205 @@ def _slugify(text: str) -> str:
     return re.sub(r"-+", "-", slug).strip("-")
 
 
-def render(user: User):
-    container = ui.column().classes("w-full")
+def page_in_tab_url(slug: str) -> str:
+    return f"/?tab=pages&page={quote(slug, safe='')}"
+
+
+def page_matches(pages, query: str) -> list:
+    """Pages whose title holds the query, then those whose text does."""
+    q = query.strip().casefold()
+    if not q:
+        return list(pages)
+    by_title = [p for p in pages if q in p.title.casefold()]
+    in_title = {id(p) for p in by_title}
+    return by_title + [p for p in pages if id(p) not in in_title and q in p.content.casefold()]
+
+
+def render(user: User, open_slug: str | None = None):
+    tab = _PagesTab(user)
+    pending = [open_slug]
 
     @one_at_a_time
     async def refresh():
-        await _render_page_list(container, user)
+        await tab.draw_list()
+        if pending[0]:
+            slug, pending[0] = pending[0], None
+            await tab.open_slug(slug)
 
     ui.timer(0, refresh, once=True)
     return refresh
 
 
-async def _render_page_list(container, user: User):
-    container.clear()
-    can_manage = await has_permissions(user, MANAGE_PAGES)
-    pages = await list_pages(published_only=not can_manage)
+class _PagesTab:
+    """The list and the page being read share one place; Back shows the list
+    as it was left (search, open drafts)."""
 
-    with container:
-        with ui.row().classes("items-center justify-between w-full mb-3"):
-            ui.label(t("pages")).classes("text-h6")
-            if can_manage:
-                ui.button(
-                    t("new_page"), icon="add",
-                    on_click=lambda: _show_editor(container, user),
-                ).props("flat color=primary")
+    def __init__(self, user: User):
+        self.user = user
+        self.can_manage = False
+        self.query = ""
+        self.drafts_open = False
+        self.list_box = ui.column().classes("w-full").mark("pages-list")
+        self.view_box = ui.column().classes("w-full max-w-3xl").mark("page-view")
+        self.view_box.set_visibility(False)
 
+    async def draw_list(self) -> None:
+        self.can_manage = await has_permissions(self.user, MANAGE_PAGES)
+        pages = await list_pages(published_only=not self.can_manage)
+        self.list_box.clear()
+        with self.list_box:
+            with ui.row().classes("items-center justify-between w-full mb-3"):
+                ui.label(t("pages")).classes("text-h6")
+                if self.can_manage:
+                    ui.button(t("new_page"), icon="add", on_click=lambda: self.edit(None)).props(
+                        "flat color=primary")
+            if not pages:
+                # Not page_not_found: an empty list is a normal state, not an error.
+                ui.label(t("pages_empty")).classes("text-grey")
+                return
+            search = ui.input(placeholder=t("page_search"), value=self.query).props(
+                f'outlined dense clearable debounce=200 aria-label="{t("page_search")}"'
+            ).classes("w-full max-w-md mb-2").mark("page-search")
+            with search.add_slot("prepend"):
+                ui.icon("search")
+            listing = ui.column().classes("w-full gap-0").mark("pages-listing")
+
+        def draw():
+            self.query = search.value or ""
+            listing.clear()
+            with listing:
+                self._draw_pages(page_matches(pages, self.query), searching=bool(self.query.strip()))
+
+        search.on_value_change(lambda _: draw())
+        draw()
+
+    def _draw_pages(self, pages, searching: bool) -> None:
         if not pages:
-            # Not page_not_found: an empty list is a normal state, not an error.
-            ui.label(t("pages_empty")).classes("text-grey")
+            ui.label(t("page_search_empty")).classes("text-grey")
             return
+        drafts = [p for p in pages if not p.published]
+        self._draw_sections([p for p in pages if p.published])
+        if drafts:
+            # Closed by default: dozens of imported drafts must not bury the real pages.
+            # A search opens it, or the hits it holds would stay hidden.
+            block = ui.expansion(t("page_drafts_section", n=len(drafts)), icon="edit_note",
+                                 value=searching or self.drafts_open).classes("w-full")
+            block.on_value_change(lambda e: setattr(self, "drafts_open", e.value))
+            with block:
+                self._draw_sections(drafts)
 
-        search = ui.input(placeholder=t("page_search")).props(
-            'outlined dense clearable debounce=200').classes("w-full max-w-md mb-2").mark("page-search")
-        with search.add_slot("prepend"):
-            ui.icon("search")
-        listing = ui.column().classes("w-full gap-0").mark("pages-listing")
+    def _draw_sections(self, pages) -> None:
+        for section, members in group_by_section(pages):
+            with section_block(section):
+                for page in members:
+                    self._page_card(page)
 
-    def draw():
-        query = (search.value or "").strip().casefold()
-        shown = [p for p in pages if query in p.title.casefold()]
-        listing.clear()
-        with listing:
-            _draw_pages(container, user, shown, can_manage, searching=bool(query))
+    def _page_card(self, page) -> None:
+        with ui.card().classes("w-full q-py-sm q-px-md"):
+            with ui.row().classes("items-center justify-between w-full no-wrap"):
+                ui.link(page.title, page_in_tab_url(page.slug)).classes(
+                    "text-subtitle1 font-bold").mark("page-open").on(
+                    "click", partial(self.open_slug, page.slug), js_handler=_IN_PLACE_CLICK)
+                if self.can_manage:
+                    with ui.row().classes("gap-1 no-wrap"):
+                        ui.button(icon="edit", on_click=lambda p=page: self.edit(p)).props(
+                            f'flat dense round color=primary size=sm aria-label="{t("edit_named", name=page.title)}"'
+                        ).tooltip(t("edit")).mark("page-edit")
+                        ui.button(icon="delete", on_click=lambda p=page: self.ask_delete(p)).props(
+                            f'flat dense round color=negative size=sm aria-label="{t("delete_named", name=page.title)}"'
+                        ).tooltip(t("delete")).mark("page-delete")
 
-    search.on_value_change(lambda _: draw())
-    draw()
+    def ask_delete(self, page) -> None:
+        question = t("confirm_delete_page" if page.published else "confirm_delete_draft", title=page.title)
+        if files := page_file_count(page.id):
+            question += " " + t("confirm_delete_files", n=files)
 
+        async def do_delete():
+            if not await self._allowed():
+                return
+            await delete_page(page.id, actor=self.user)
+            ui.notify(t("page_deleted"), color="positive")
+            await self.draw_list()
 
-def _draw_pages(container, user: User, pages, can_manage: bool, searching: bool) -> None:
-    if not pages:
-        ui.label(t("page_search_empty")).classes("text-grey")
-        return
-    drafts = [p for p in pages if not p.published]
-    _draw_sections(container, user, [p for p in pages if p.published], can_manage)
-    if drafts:
-        # Closed by default: dozens of imported drafts must not bury the real pages.
-        # A search opens it, or the hits it holds would stay hidden.
-        with ui.expansion(t("page_drafts_section", n=len(drafts)), icon="edit_note",
-                          value=searching).classes("w-full"):
-            _draw_sections(container, user, drafts, can_manage)
+        confirm_dialog(question, do_delete, confirm_label=t("delete")).open()
 
+    async def _allowed(self) -> bool:
+        try:
+            await check_permission(self.user, MANAGE_PAGES)
+            return True
+        except PermissionError:
+            ui.notify(t("permission_denied"), color="negative")
+            return False
 
-def _draw_sections(container, user: User, pages, can_manage: bool) -> None:
-    for section, members in group_by_section(pages):
-        with section_block(section):
-            for page in members:
-                _page_card(container, user, page, can_manage)
+    async def open_slug(self, slug: str) -> None:
+        self._show(await visible_page(slug, self.user))
 
+    def back(self) -> None:
+        self.view_box.set_visibility(False)
+        self.list_box.set_visibility(True)
 
-def _page_card(container, user: User, page, can_manage: bool) -> None:
-    with ui.card().classes("w-full q-py-sm q-px-md"):
-        with ui.row().classes("items-center justify-between w-full"):
-            with ui.row().classes("items-center gap-2"):
-                ui.link(page.title, f"/pages/{page.slug}").classes(
-                    "text-subtitle1 font-bold"
-                )
+    def _show(self, page) -> None:
+        self.view_box.clear()
+        with self.view_box:
+            with ui.row().classes("items-center w-full gap-2"):
+                ui.button(t("back_to_pages"), icon="arrow_back", on_click=self.back).props(
+                    "flat").mark("page-view-back")
+                ui.space()
+                if page is not None and self.can_manage:
+                    ui.button(t("edit"), icon="edit", on_click=lambda: self.edit(page)).props(
+                        "flat color=primary").mark("page-view-edit")
+                    if not page.published:
+                        ui.button(t("page_publish"), icon="publish", on_click=lambda: self.publish(page)).props(
+                            "unelevated color=primary").mark("page-view-publish")
+            if page is None:
+                ui.label(t("page_not_found")).classes("text-h6")
+            else:
+                ui.label(page.title).classes("text-h4 text-weight-light").style("color: #0F52AC")
                 if not page.published:
-                    ui.badge(t("page_draft"), color="orange").props("dense")
-            if can_manage:
-                with ui.row().classes("gap-1"):
-                    ui.button(
-                        icon="edit",
-                        on_click=lambda p=page: _show_editor(container, user, p),
-                    ).props(
-                        f'flat dense round color=primary size=sm aria-label="{t("edit")}"'
-                    ).tooltip(t("edit")).mark("page-edit")
+                    ui.label(t("page_draft_banner")).classes(
+                        "w-full q-pa-sm text-weight-medium bg-orange-2 text-orange-10 rounded-borders")
+                page_markdown(page.content)
+        self.list_box.set_visibility(False)
+        self.view_box.set_visibility(True)
 
-                    async def do_delete(p=page):
-                        try:
-                            await check_permission(user, MANAGE_PAGES)
-                        except PermissionError:
-                            ui.notify(t("permission_denied"), color="negative")
-                            return
-                        await delete_page(p.id, actor=user)
-                        ui.notify(t("page_deleted"), color="positive")
-                        await _render_page_list(container, user)
+    async def publish(self, page) -> None:
+        if not await self._allowed():
+            return
+        await update_page(page.id, actor=self.user, published=True)
+        ui.notify(t("page_published_now"), color="positive")
+        await self.draw_list()
+        await self.open_slug(page.slug)
 
-                    delete_dlg = confirm_dialog(
-                        t("confirm_delete_page", title=page.title), do_delete,
-                        confirm_label=t("delete"),
-                    )
-                    ui.button(
-                        icon="delete", on_click=delete_dlg.open,
-                    ).props(
-                        f'flat dense round color=negative size=sm aria-label="{t("delete")}"'
-                    ).tooltip(t("delete"))
+    async def edit(self, page) -> None:
+        await _show_editor(self.user, page, on_saved=self._saved)
+
+    async def _saved(self, page) -> None:
+        reading = self.view_box.visible
+        await self.draw_list()
+        if reading:
+            await self.open_slug(page.slug)
 
 
-def _is_dirty(initial: tuple[str, str], current: tuple[str, str]) -> bool:
-    return initial != current
+def _format_help() -> ui.dialog:
+    with ui.dialog() as dialog, ui.card().classes("w-full max-w-lg"):
+        ui.label(t("page_format_help_title")).classes("text-h6")
+        page_markdown(t("page_format_help_body"))
+        with ui.row().classes("w-full justify-end"):
+            ui.button(t("close"), on_click=dialog.close).props("flat")
+    return dialog
 
 
-async def _show_editor(container, user: User, page=None):
+async def _show_editor(user: User, page=None, on_saved=None):
     editing = page is not None
     sections = sorted({p.section for p in await list_pages(published_only=False)} - {""}, key=str.casefold)
-    initial = (page.title, page.content) if editing else ("", "")
+    name = t("edit_named", name=page.title) if editing else t("new_page")
+
+    def values() -> tuple:
+        return (title_input.value, slug_input.value, section_input.value or "", order_input.value,
+                published_toggle.value, content_input.value)
 
     def cancel():
-        if _is_dirty(initial, (title_input.value, content_input.value)):
+        if values() != initial:
             confirm_dialog(
                 t("confirm_discard_changes"), dialog.close,
                 confirm_label=t("discard"), confirm_icon="delete",
@@ -154,16 +246,17 @@ async def _show_editor(container, user: User, page=None):
             dialog.close()
 
     # Persistent: Escape or a click outside would drop the text typed.
-    with ui.dialog().props("maximized persistent") as dialog, ui.card().classes("w-full h-full"):
-        # Top bar: metadata + actions
-        with ui.row().classes("items-center gap-3 w-full mb-2"):
+    with ui.dialog().props(f'maximized persistent aria-label="{name}"') as dialog, \
+            ui.card().classes("w-full h-full"):
+        with ui.row().classes("items-start gap-3 w-full"):
             title_input = ui.input(
                 t("page_title"), value=page.title if editing else "",
-            ).props("outlined dense").classes("flex-grow")
+                validation={t("required_field"): lambda v: bool((v or "").strip())},
+            ).props("outlined dense").classes("flex-grow").mark("page-title-input")
 
             slug_input = ui.input(
                 t("page_slug"), value=page.slug if editing else "",
-            ).props("outlined dense").classes("w-48")
+            ).props('outlined dense prefix="/pages/"').classes("w-72").mark("page-slug-input")
 
             section_input = ui.select(
                 sections, label=t("page_section"), value=(page.section or None) if editing else None,
@@ -172,15 +265,15 @@ async def _show_editor(container, user: User, page=None):
 
             order_input = ui.number(
                 t("page_sort_order"), value=page.sort_order if editing else 0,
-            ).props("outlined dense").classes("w-28")
+            ).props("outlined dense").classes("w-36")
 
             published_toggle = ui.switch(
                 t("page_published"), value=page.published if editing else False,
-            )
+            ).mark("page-published-input")
 
             ui.space()
 
-            ui.button(t("cancel"), on_click=cancel).props("flat")
+            ui.button(t("cancel"), on_click=cancel).props("flat").mark("page-cancel")
 
             async def do_save():
                 try:
@@ -188,46 +281,52 @@ async def _show_editor(container, user: User, page=None):
                 except PermissionError:
                     ui.notify(t("permission_denied"), color="negative")
                     return
-                if not title_input.value.strip():
-                    ui.notify(t("required_field"), color="negative")
+                if not title_input.validate():
+                    title_input.run_method("focus")
                     return
-                slug_val = slug_input.value.strip() or _slugify(title_input.value)
+                fields = dict(
+                    title=title_input.value.strip(),
+                    slug=slug_input.value.strip() or _slugify(title_input.value),
+                    content=content_input.value,
+                    sort_order=int(order_input.value or 0),
+                    published=published_toggle.value,
+                    section=section_input.value or "",
+                )
                 try:
                     if editing:
-                        await update_page(
-                            page.id,
-                            actor=user,
-                            title=title_input.value.strip(),
-                            slug=slug_val,
-                            content=content_input.value,
-                            sort_order=int(order_input.value or 0),
-                            published=published_toggle.value,
-                            section=section_input.value or "",
-                        )
+                        saved = await update_page(page.id, actor=user, **fields)
                     else:
-                        await create_page(
-                            title=title_input.value.strip(),
-                            slug=slug_val,
-                            content=content_input.value,
-                            author_id=user.id,
-                            sort_order=int(order_input.value or 0),
-                            published=published_toggle.value,
-                            section=section_input.value or "",
-                            actor=user,
-                        )
+                        saved = await create_page(author_id=user.id, actor=user, **fields)
                 except ValueError as e:
                     notify_error(e)
                     return
                 ui.notify(t("page_saved"), color="positive")
                 dialog.close()
-                await _render_page_list(container, user)
+                if on_saved is not None:
+                    await on_saved(saved)
 
             ui.button(t("save"), icon="save", on_click=do_save).props("color=primary").mark("page-save")
+
+        slug_warning = ui.label(t("page_slug_warning")).classes(
+            "text-caption text-orange-10").mark("page-slug-warning")
+
+        def warn_on_rename():
+            slug_warning.set_visibility(
+                editing and page.published and slug_input.value.strip() != page.slug)
+
+        slug_input.on_value_change(lambda _: warn_on_rename())
+        warn_on_rename()
 
         if not editing:
             title_input.on_value_change(
                 lambda e: slug_input.set_value(_slugify(e.value))
             )
+
+        help_dialog = _format_help()
+        with ui.row().classes("items-center w-full gap-2"):
+            ui.label(t("page_content")).classes("text-caption text-grey-8")
+            ui.button(t("page_format_help"), icon="help_outline", on_click=help_dialog.open).props(
+                "flat dense size=sm color=primary").mark("page-format-help")
 
         # Side-by-side: CodeMirror editor + live preview
         with ui.splitter(value=50).classes("w-full flex-grow") as splitter:
@@ -237,7 +336,7 @@ async def _show_editor(container, user: User, page=None):
                     language="Markdown",
                     theme="githubLight",
                     line_wrapping=True,
-                ).classes("w-full h-full")
+                ).classes("w-full h-full").mark("page-content-input")
 
             with splitter.after:
                 with ui.element("div").classes("pa-4 w-full h-full overflow-auto"):
@@ -245,4 +344,10 @@ async def _show_editor(container, user: User, page=None):
 
         content_input.on_value_change(lambda e: preview.set_content(e.value))
 
+    initial = values()
     dialog.open()
+    # CodeMirror builds its editable area after mount; name it for screen readers then.
+    ui.run_javascript(
+        f'setTimeout(() => getElement({content_input.id})?.$el?.querySelector(".cm-content")'
+        f'?.setAttribute("aria-label", {json.dumps(t("page_content"))}), 500)'
+    )

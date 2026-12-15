@@ -24,7 +24,7 @@ PAGE_CSS = """
 .page-content li { margin: .2em 0; }
 .page-content li > p { margin: 0; }
 .page-content table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: auto; max-width: 100%; }
-.page-content th, .page-content td { border: 1px solid rgba(128,128,128,.35); padding: .4em .7em; vertical-align: top; text-align: left; }
+.page-content th, .page-content td { overflow-wrap: normal; border: 1px solid rgba(128,128,128,.35); padding: .4em .7em; vertical-align: top; text-align: left; }
 .page-content th { background: rgba(15,82,172,.08); font-weight: 600; }
 .page-content tr:nth-child(even) td { background: rgba(128,128,128,.05); }
 .page-content blockquote { margin: 1em 0; padding: .5em 1em; border-left: 4px solid rgba(15,82,172,.5);

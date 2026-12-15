@@ -3,7 +3,7 @@
 import mimetypes
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from nicegui import ui
 
 from not_dot_net.backend.page_files import page_file_path
@@ -62,6 +62,10 @@ def public_header(*, home_button: bool) -> None:
 def setup():
     @ui.page("/pages/{slug}")
     async def page_view(slug: str, viewer=Depends(current_active_user_optional)):
+        if viewer is not None:
+            # Logged in: read it inside the app, so the tabs stay and Back keeps the list.
+            from not_dot_net.frontend.pages import page_in_tab_url
+            return RedirectResponse(page_in_tab_url(slug))
         apply_client_locale()
         page = await visible_page(slug, viewer)
 

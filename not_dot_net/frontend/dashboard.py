@@ -26,6 +26,7 @@ from not_dot_net.backend.workflow_engine import (
 )
 from not_dot_net.config import dashboard_config, step_display
 from not_dot_net.frontend.i18n import format_datetime, format_short_date, get_locale, t
+from not_dot_net.frontend.pages import page_in_tab_url
 from not_dot_net.frontend.workflow_step import (
     event_label,
     render_step_progress,
@@ -90,7 +91,7 @@ async def _render_pages_section(container):
 def _page_cards(pages) -> None:
     for page in pages:
         with ui.card().classes("q-py-sm q-px-md"):
-            ui.link(page.title, f"/pages/{page.slug}").classes("text-subtitle1 font-bold")
+            ui.link(page.title, page_in_tab_url(page.slug)).classes("text-subtitle1 font-bold")
             first_line = _preview_line(page.content)
             if first_line:
                 ui.label(first_line[:120]).classes("text-sm text-grey-8")

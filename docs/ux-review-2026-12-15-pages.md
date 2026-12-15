@@ -11,6 +11,20 @@ as admin and as a guest, at 1280 px and 375 px. Screenshots and aria snapshots a
 against the code. Findings that only show on dev data were left out. For example,
 the dashboard cards read "Published page." only because that is the dev content.
 
+## Status
+
+Done on 2026-12-15, locally, not deployed: #1–#13. Tests: `tests/test_pages_review_fixes.py`.
+
+- #1, #3: a logged-in reader opens a page inside the Pages tab: a plain click
+  opens it in place, and `/pages/<slug>` redirects there. Back shows the list
+  as it was left. Guests keep the standalone page. Managers get Edit, and
+  Publish on a draft.
+- #12: the "Draft" badge is gone from the Pages tab. Drafts never mix with
+  published pages there, since they always sit in the Drafts block.
+- #15: the import builder (git-ignored) now strips dot leaders. It takes
+  effect at the next rebuild and re-import, which hasn't been run.
+- #14 (files in the editor): not built. Build it when the first hand-written page needs a file.
+
 ## Who uses it
 
 - **Page managers.** Today that is the admin. Their job right now is to read the

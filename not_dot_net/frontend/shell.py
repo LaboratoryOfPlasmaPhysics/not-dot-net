@@ -51,7 +51,7 @@ class Destination:
     key: str
     label_key: str
     icon: str
-    render: Callable[[Any, Optional[str]], Any]  # (user, person) -> refresh fn, maybe awaitable
+    render: Callable[[Any, dict], Any]  # (user, link params) -> refresh fn, maybe awaitable
     permission: str | None = None
     place: str = "bar"
     # Forms would lose typed input if re-rendered each time the tab is shown.
@@ -59,25 +59,25 @@ class Destination:
 
 
 DESTINATIONS = [
-    Destination("dashboard", "dashboard", "dashboard", lambda u, p: render_dashboard(u)),
-    Destination("services", "services", "apps", lambda u, p: render_services(u)),
-    Destination("people", "people", "people", lambda u, p: render_directory(u, focus_id=p)),
-    Destination("bookings", "bookings", "event_available", lambda u, p: render_bookings(u)),
-    Destination("floorplan", "floorplan", "map", lambda u, p: render_floorplan(u)),
-    Destination("pages", "pages", "article", lambda u, p: render_pages(u)),
-    Destination("new_request", "new_request", "add_circle", lambda u, p: render_new_request(u),
+    Destination("dashboard", "dashboard", "dashboard", lambda u, q: render_dashboard(u)),
+    Destination("services", "services", "apps", lambda u, q: render_services(u)),
+    Destination("people", "people", "people", lambda u, q: render_directory(u, focus_id=q.get("person"))),
+    Destination("bookings", "bookings", "event_available", lambda u, q: render_bookings(u)),
+    Destination("floorplan", "floorplan", "map", lambda u, q: render_floorplan(u)),
+    Destination("pages", "pages", "article", lambda u, q: render_pages(u, open_slug=q.get("page"))),
+    Destination("new_request", "new_request", "add_circle", lambda u, q: render_new_request(u),
                 permission="create_workflows", place="hidden", refresh_on_show=False),
-    Destination("operations", "operations", "monitor_heart", lambda u, p: render_operations(),
+    Destination("operations", "operations", "monitor_heart", lambda u, q: render_operations(),
                 permission="manage_users", place="admin"),
-    Destination("users", "user_management", "group", lambda u, p: render_user_management(u),
+    Destination("users", "user_management", "group", lambda u, q: render_user_management(u),
                 permission="manage_users", place="admin"),
-    Destination("statistics", "statistics", "query_stats", lambda u, p: render_statistics(u),
+    Destination("statistics", "statistics", "query_stats", lambda u, q: render_statistics(u),
                 permission="manage_users", place="admin"),
-    Destination("ad_accounts", "ad_accounts", "manage_accounts", lambda u, p: render_ad_accounts(u),
+    Destination("ad_accounts", "ad_accounts", "manage_accounts", lambda u, q: render_ad_accounts(u),
                 permission="manage_settings", place="admin", refresh_on_show=False),
-    Destination("audit", "audit_log", "policy", lambda u, p: render_audit(),
+    Destination("audit", "audit_log", "policy", lambda u, q: render_audit(),
                 permission="view_audit_log", place="admin"),
-    Destination("settings", "settings", "settings", lambda u, p: render_settings(u),
+    Destination("settings", "settings", "settings", lambda u, q: render_settings(u),
                 permission="manage_settings", place="admin", refresh_on_show=False),
 ]
 
@@ -119,6 +119,7 @@ def setup():
         user: Optional[User] = Depends(current_active_user_optional),
         tab: Optional[str] = None,
         person: Optional[str] = None,
+        page: Optional[str] = None,
     ):
         logged_in = user is not None
         effective_user = user or GuestUser()
@@ -128,13 +129,13 @@ def setup():
         keys = {d.key for d in allowed}
         # Stored by key: a label stops matching once the language changes.
         saved = app.storage.user.get("active_tab")
-        initial = next((k for k in (tab, saved) if k in keys), "dashboard")
+        initial = next((k for k in (tab, "pages" if page else None, saved) if k in keys), "dashboard")
 
         ui.colors(primary="#0F52AC")
         nav = _Navigation(allowed)
         _header(nav, effective_user, logged_in)
         _drawer(nav)
-        await _panels(nav, effective_user, person, initial)
+        await _panels(nav, effective_user, {"person": person, "page": page}, initial)
         if logged_in:
             _badges(nav, effective_user)
         return None
@@ -291,12 +292,12 @@ def _drawer(nav: _Navigation) -> None:
     nav.drawer = drawer
 
 
-async def _panels(nav: _Navigation, user, person: Optional[str], initial: str) -> None:
+async def _panels(nav: _Navigation, user, params: dict, initial: str) -> None:
     """Every panel is rendered once at page load; showing a tab re-runs its refresh."""
     with ui.tab_panels(nav.tabs, value=initial).classes("w-full"):
         for d in nav.allowed:
             with ui.tab_panel(d.key):
-                result = d.render(user, person)
+                result = d.render(user, params)
                 if inspect.isawaitable(result):
                     result = await result
                 if d.refresh_on_show and result is not None:
