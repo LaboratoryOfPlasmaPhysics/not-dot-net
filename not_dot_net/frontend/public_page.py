@@ -11,6 +11,7 @@ from not_dot_net.backend.page_service import MANAGE_PAGES, get_page
 from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.backend.users import current_active_user_optional
 from not_dot_net.frontend.i18n import apply_client_locale, t
+from not_dot_net.frontend.page_content import page_markdown
 
 
 page_files_router = APIRouter()
@@ -80,4 +81,4 @@ def setup():
                 ui.label(t("page_draft_banner")).classes(
                     "w-full q-pa-sm q-mb-md text-weight-medium bg-orange-2 text-orange-10 rounded-borders"
                 )
-            ui.markdown(page.content).classes("w-full")
+            page_markdown(page.content)

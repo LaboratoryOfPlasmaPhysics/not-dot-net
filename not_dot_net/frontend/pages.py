@@ -10,13 +10,14 @@ from not_dot_net.backend.page_service import (
     MANAGE_PAGES,
     create_page,
     delete_page,
+    group_by_section,
     list_pages,
-    get_page,
     update_page,
 )
 from not_dot_net.backend.permissions import check_permission, has_permissions
 from not_dot_net.frontend.i18n import t
 from not_dot_net.frontend.errors import notify_error
+from not_dot_net.frontend.page_content import page_markdown, section_block
 from not_dot_net.frontend.widgets import confirm_dialog, one_at_a_time
 
 
@@ -57,19 +58,46 @@ async def _render_page_list(container, user: User):
             ui.label(t("pages_empty")).classes("text-grey")
             return
 
-        published = [p for p in pages if p.published]
-        drafts = [p for p in pages if not p.published]
-        for page in published:
-            _page_card(container, user, page, can_manage)
-        if drafts:
-            # Closed by default: dozens of imported drafts must not bury the real pages.
-            with ui.expansion(t("page_drafts_section", n=len(drafts)), icon="edit_note", value=False).classes("w-full"):
-                for page in drafts:
-                    _page_card(container, user, page, can_manage)
+        search = ui.input(placeholder=t("page_search")).props(
+            'outlined dense clearable debounce=200').classes("w-full max-w-md mb-2").mark("page-search")
+        with search.add_slot("prepend"):
+            ui.icon("search")
+        listing = ui.column().classes("w-full gap-0").mark("pages-listing")
+
+    def draw():
+        query = (search.value or "").strip().casefold()
+        shown = [p for p in pages if query in p.title.casefold()]
+        listing.clear()
+        with listing:
+            _draw_pages(container, user, shown, can_manage, searching=bool(query))
+
+    search.on_value_change(lambda _: draw())
+    draw()
+
+
+def _draw_pages(container, user: User, pages, can_manage: bool, searching: bool) -> None:
+    if not pages:
+        ui.label(t("page_search_empty")).classes("text-grey")
+        return
+    drafts = [p for p in pages if not p.published]
+    _draw_sections(container, user, [p for p in pages if p.published], can_manage)
+    if drafts:
+        # Closed by default: dozens of imported drafts must not bury the real pages.
+        # A search opens it, or the hits it holds would stay hidden.
+        with ui.expansion(t("page_drafts_section", n=len(drafts)), icon="edit_note",
+                          value=searching).classes("w-full"):
+            _draw_sections(container, user, drafts, can_manage)
+
+
+def _draw_sections(container, user: User, pages, can_manage: bool) -> None:
+    for section, members in group_by_section(pages):
+        with section_block(section):
+            for page in members:
+                _page_card(container, user, page, can_manage)
 
 
 def _page_card(container, user: User, page, can_manage: bool) -> None:
-    with ui.card().classes("w-full q-py-sm q-px-md mb-2"):
+    with ui.card().classes("w-full q-py-sm q-px-md"):
         with ui.row().classes("items-center justify-between w-full"):
             with ui.row().classes("items-center gap-2"):
                 ui.link(page.title, f"/pages/{page.slug}").classes(
@@ -84,7 +112,7 @@ def _page_card(container, user: User, page, can_manage: bool) -> None:
                         on_click=lambda p=page: _show_editor(container, user, p),
                     ).props(
                         f'flat dense round color=primary size=sm aria-label="{t("edit")}"'
-                    ).tooltip(t("edit"))
+                    ).tooltip(t("edit")).mark("page-edit")
 
                     async def do_delete(p=page):
                         try:
@@ -113,6 +141,7 @@ def _is_dirty(initial: tuple[str, str], current: tuple[str, str]) -> bool:
 
 async def _show_editor(container, user: User, page=None):
     editing = page is not None
+    sections = sorted({p.section for p in await list_pages(published_only=False)} - {""}, key=str.casefold)
     initial = (page.title, page.content) if editing else ("", "")
 
     def cancel():
@@ -135,6 +164,11 @@ async def _show_editor(container, user: User, page=None):
             slug_input = ui.input(
                 t("page_slug"), value=page.slug if editing else "",
             ).props("outlined dense").classes("w-48")
+
+            section_input = ui.select(
+                sections, label=t("page_section"), value=(page.section or None) if editing else None,
+                with_input=True, new_value_mode="add-unique", clearable=True,
+            ).props("outlined dense").classes("w-56").mark("page-section-input")
 
             order_input = ui.number(
                 t("page_sort_order"), value=page.sort_order if editing else 0,
@@ -168,6 +202,7 @@ async def _show_editor(container, user: User, page=None):
                             content=content_input.value,
                             sort_order=int(order_input.value or 0),
                             published=published_toggle.value,
+                            section=section_input.value or "",
                         )
                     else:
                         await create_page(
@@ -177,6 +212,7 @@ async def _show_editor(container, user: User, page=None):
                             author_id=user.id,
                             sort_order=int(order_input.value or 0),
                             published=published_toggle.value,
+                            section=section_input.value or "",
                             actor=user,
                         )
                 except ValueError as e:
@@ -186,7 +222,7 @@ async def _show_editor(container, user: User, page=None):
                 dialog.close()
                 await _render_page_list(container, user)
 
-            ui.button(t("save"), icon="save", on_click=do_save).props("color=primary")
+            ui.button(t("save"), icon="save", on_click=do_save).props("color=primary").mark("page-save")
 
         if not editing:
             title_input.on_value_change(
@@ -204,9 +240,8 @@ async def _show_editor(container, user: User, page=None):
                 ).classes("w-full h-full")
 
             with splitter.after:
-                preview = ui.markdown(
-                    page.content if editing else "",
-                ).classes("pa-4 w-full overflow-auto")
+                with ui.element("div").classes("pa-4 w-full h-full overflow-auto"):
+                    preview = page_markdown(page.content if editing else "")
 
         content_input.on_value_change(lambda e: preview.set_content(e.value))
 

@@ -20,6 +20,7 @@ from not_dot_net.backend.booking_models import Resource, ResourceStatus
 from not_dot_net.backend.db import session_scope, User
 from not_dot_net.backend.page_files import page_file_url, save_page_file
 from not_dot_net.backend.page_models import Page
+from not_dot_net.backend.page_service import clean_section
 from not_dot_net.backend.tenure_service import UserTenure
 
 
@@ -81,6 +82,7 @@ def _serialize_page(p: Page) -> dict:
         "content": p.content,
         "sort_order": p.sort_order,
         "published": p.published,
+        "section": p.section,
     }
 
 
@@ -189,6 +191,7 @@ async def import_pages(data: list[dict], *, replace: bool = False) -> dict[str, 
                     existing.content = _as_str(item.get("content"), existing.content)
                     existing.sort_order = _as_int(item.get("sort_order", existing.sort_order), existing.sort_order)
                     existing.published = _as_bool(item.get("published", existing.published), existing.published)
+                    existing.section = clean_section(_as_str(item.get("section"), existing.section))
                     updated += 1
                 else:
                     skipped += 1
@@ -199,6 +202,7 @@ async def import_pages(data: list[dict], *, replace: bool = False) -> dict[str, 
                     content=_as_str(item.get("content"), ""),
                     sort_order=_as_int(item.get("sort_order", 0), 0),
                     published=_as_bool(item.get("published", False), False),
+                    section=clean_section(_as_str(item.get("section"), "")),
                 ))
                 created += 1
         await session.commit()

@@ -592,6 +592,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "page_not_found": "Page not found",
         "page_draft": "Draft",
         "page_drafts_section": "Drafts ({n})",
+        "page_no_section": "Other pages",
+        "page_section": "Section",
+        "page_search": "Search pages by title",
+        "page_search_empty": "No page matches this search",
         "page_draft_banner": "Draft — not published. Only page managers can see it.",
         "confirm_delete_page": "Delete the page \"{title}\"? Published links to it will break.",
         # Workflow detail
@@ -1383,6 +1387,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "page_not_found": "Page introuvable",
         "page_draft": "Brouillon",
         "page_drafts_section": "Brouillons ({n})",
+        "page_no_section": "Autres pages",
+        "page_section": "Rubrique",
+        "page_search": "Chercher une page par titre",
+        "page_search_empty": "Aucune page ne correspond à cette recherche",
         "page_draft_banner": "Brouillon — non publié. Seuls les gestionnaires de pages le voient.",
         "confirm_delete_page": "Supprimer la page « {title} » ? Les liens publiés vers elle seront cassés.",
         # Workflow detail

@@ -56,7 +56,7 @@ def render(user: User):
     my_requests_container = ui.column().classes("w-full")
     for requests_container in (actionable_container, my_requests_container):
         requests_container.set_visibility(user.is_active)
-    pages_container = ui.column().classes("w-full mt-6" if user.is_active else "w-full")
+    pages_container = ui.column().classes("w-full mt-6" if user.is_active else "w-full").mark("dashboard-pages")
 
     # Each section clears, awaits the DB, then draws: overlapping refreshes
     # (initial timer + shell tab refresh) would both draw — duplicated cards.
@@ -74,25 +74,26 @@ def render(user: User):
 
 
 async def _render_pages_section(container):
-    from not_dot_net.backend.page_service import list_pages
+    from not_dot_net.backend.page_service import group_by_section, list_pages
+    from not_dot_net.frontend.page_content import section_block
 
     container.clear()
     pages = await list_pages(published_only=True)
-    if not pages:
-        return
-
     with container:
-        with ui.element("div").classes(
-            "w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-4"
-        ):
-            for page in pages:
-                with ui.card().classes("q-py-sm q-px-md"):
-                    ui.link(page.title, f"/pages/{page.slug}").classes(
-                        "text-subtitle1 font-bold"
-                    )
-                    first_line = _preview_line(page.content)
-                    if first_line:
-                        ui.label(first_line[:120]).classes("text-sm text-grey-8")
+        for section, members in group_by_section(pages):
+            with section_block(section), ui.element("div").classes(
+                "w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"
+            ):
+                _page_cards(members)
+
+
+def _page_cards(pages) -> None:
+    for page in pages:
+        with ui.card().classes("q-py-sm q-px-md"):
+            ui.link(page.title, f"/pages/{page.slug}").classes("text-subtitle1 font-bold")
+            first_line = _preview_line(page.content)
+            if first_line:
+                ui.label(first_line[:120]).classes("text-sm text-grey-8")
 
 
 async def _workflow_labels() -> dict[str, str]:

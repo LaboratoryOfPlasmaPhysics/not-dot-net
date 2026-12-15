@@ -17,6 +17,8 @@ class Page(MappedAsDataclass, Base, kw_only=True):
     content: Mapped[str] = mapped_column(Text, default="")
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default_factory=uuid.uuid4)
     sort_order: Mapped[int] = mapped_column(default=0)
+    # One level only: pages group under a section name, "" means none.
+    section: Mapped[str] = mapped_column(String(100), default="", server_default="")
     published: Mapped[bool] = mapped_column(default=False)
     author_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("user.id", ondelete="SET NULL"), nullable=True, default=None,

@@ -25,6 +25,20 @@ async def list_pages(published_only: bool = True) -> list[Page]:
         return list(result.scalars().all())
 
 
+SECTION_MAX = 100
+
+
+def clean_section(value: str) -> str:
+    return value.strip()[:SECTION_MAX]
+
+
+def group_by_section(pages: list[Page]) -> list[tuple[str, list[Page]]]:
+    """Sections in name order, pages kept in their given order; pages
+    without a section come last."""
+    sections = sorted({p.section for p in pages}, key=lambda s: (s == "", s.casefold()))
+    return [(s, [p for p in pages if p.section == s]) for s in sections]
+
+
 async def get_page(slug: str, published_only: bool = False) -> Page | None:
     async with session_scope() as session:
         query = select(Page).where(Page.slug == slug)
@@ -62,6 +76,7 @@ async def create_page(
     author_id: uuid.UUID | None,
     sort_order: int = 0,
     published: bool = False,
+    section: str = "",
     actor=None,
 ) -> Page:
     await check_permission(actor, MANAGE_PAGES)
@@ -78,6 +93,7 @@ async def create_page(
             author_id=author_id,
             sort_order=sort_order,
             published=published,
+            section=clean_section(section),
         )
         session.add(page)
         try:
@@ -90,7 +106,7 @@ async def create_page(
     return page
 
 
-_PAGE_MUTABLE = frozenset({"title", "slug", "content", "sort_order", "published"})
+_PAGE_MUTABLE = frozenset({"title", "slug", "content", "sort_order", "published", "section"})
 
 
 async def update_page(page_id: uuid.UUID, actor=None, **kwargs) -> Page:
@@ -110,7 +126,7 @@ async def update_page(page_id: uuid.UUID, actor=None, **kwargs) -> Page:
                 )
                 if existing.scalar_one_or_none() is not None:
                     raise user_error(ValueError, "Page with slug '{slug}' already exists", slug=value)
-            setattr(page, key, value)
+            setattr(page, key, clean_section(value) if key == "section" else value)
         if page.slug != old_slug:
             # simplify: only the page's own links follow; another page linking here keeps the old URL.
             page.content = page.content.replace(page_files_prefix(old_slug), page_files_prefix(page.slug))
