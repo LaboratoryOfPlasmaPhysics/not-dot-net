@@ -21,9 +21,13 @@ Done on 2026-12-15, locally, not deployed: #1–#13. Tests: `tests/test_pages_re
   Publish on a draft.
 - #12: the "Draft" badge is gone from the Pages tab. Drafts never mix with
   published pages there, since they always sit in the Drafts block.
-- #15: the import builder (git-ignored) now strips dot leaders. It takes
-  effect at the next rebuild and re-import, which hasn't been run.
-- #14 (files in the editor): not built. Build it when the first hand-written page needs a file.
+- #14: the editor has a Files strip: open, copy a Markdown link, remove (asks
+  first), and add files (25 MB each). A new page is saved first, since files are
+  stored by page id. Attach and remove check `manage_pages` and are audited.
+- #15: the import builder (git-ignored) strips dot leaders. A leader at the end of a
+  cell or line goes, with its page number; a run inside a line (a form's blank)
+  becomes "…". The v3 bundle was patched from v2 without rerunning Docling
+  (10 pages change).
 
 ## Who uses it
 

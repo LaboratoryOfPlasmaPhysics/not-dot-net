@@ -9,10 +9,13 @@ from nicegui import ui
 
 
 from not_dot_net.backend.db import User
-from not_dot_net.backend.page_files import page_file_count
+from not_dot_net.backend.page_files import list_page_files, page_file_count, page_file_url
 from not_dot_net.backend.page_service import (
     MANAGE_PAGES,
+    PAGE_FILE_MAX_MB,
+    attach_page_file,
     create_page,
+    remove_page_file,
     delete_page,
     group_by_section,
     list_pages,
@@ -220,6 +223,79 @@ class _PagesTab:
             await self.open_slug(page.slug)
 
 
+_MD_SPECIAL = re.compile(r"([\\`*_\[\]<>])")
+
+
+def markdown_file_link(slug: str, name: str) -> str:
+    """A Markdown link to a page file; the name is escaped so `_` or `*` stay literal."""
+    return f"[{_MD_SPECIAL.sub(r'\\\1', name)}]({page_file_url(slug, name)})"
+
+
+def _size(n: int) -> str:
+    return f"{n / 1024 / 1024:.1f} MB" if n >= 1024 * 1024 else f"{max(1, round(n / 1024))} kB"
+
+
+def _files_strip(user: User, page) -> None:
+    """The page's files: open, copy a Markdown link, remove; and an upload button."""
+    with ui.row().classes("items-center gap-2 w-full"):
+        ui.label(t("page_files")).classes("text-caption text-grey-8")
+        if page is None:
+            ui.label(t("page_files_after_save")).classes("text-caption text-grey-6")
+            return
+        box = ui.row().classes("items-center gap-1").mark("page-files")
+
+        def draw() -> None:
+            box.clear()
+            with box:
+                for name, size in list_page_files(page.id):
+                    with ui.row().classes("items-center gap-0 q-px-sm rounded-borders bg-grey-2 no-wrap"):
+                        ui.link(name, page_file_url(page.slug, name), new_tab=True).classes("text-body2")
+                        ui.label(_size(size)).classes("text-caption text-grey-7 q-ml-xs")
+                        copy = ui.button(icon="content_copy", on_click=lambda n=name: copy_link(n)).props(
+                            "flat dense round size=sm").mark("page-file-copy")
+                        remove = ui.button(icon="close", on_click=lambda n=name: ask_remove(n)).props(
+                            "flat dense round size=sm color=negative").mark("page-file-remove")
+                        # Set, not parsed from a props string: a file name may hold a quote.
+                        copy.props["aria-label"] = t("page_file_copy", name=name)
+                        remove.props["aria-label"] = t("page_file_remove", name=name)
+
+        def copy_link(name: str) -> None:
+            ui.clipboard.write(markdown_file_link(page.slug, name))
+            ui.notify(t("page_file_copied"), color="positive")
+
+        def ask_remove(name: str) -> None:
+            async def do_remove():
+                try:
+                    await remove_page_file(page.id, name, actor=user)
+                except (PermissionError, ValueError) as e:
+                    notify_error(e)
+                    return
+                ui.notify(t("page_file_removed"), color="positive")
+                draw()
+
+            confirm_dialog(t("confirm_remove_page_file", name=name), do_remove,
+                           confirm_label=t("delete")).open()
+
+        async def on_upload(e) -> None:
+            # Size before read: max_file_size is only enforced in the browser.
+            if e.file.size() > PAGE_FILE_MAX_MB * 1024 * 1024:
+                ui.notify(t("page_file_too_large", max_mb=PAGE_FILE_MAX_MB), color="negative")
+                return
+            try:
+                stored = await attach_page_file(page.id, e.file.name, await e.file.read(), actor=user)
+            except (PermissionError, ValueError) as exc:
+                notify_error(exc)
+                return
+            ui.notify(t("page_file_added", name=stored), color="positive")
+            draw()
+
+        uploader = ui.upload(on_upload=on_upload, auto_upload=True, multiple=True,
+                             max_file_size=PAGE_FILE_MAX_MB * 1024 * 1024).classes("hidden")
+        ui.button(t("page_file_upload"), icon="attach_file", on_click=lambda: uploader.run_method("pickFiles")).props(
+            "flat dense size=sm color=primary").mark("page-file-upload")
+        draw()
+
+
 def _format_help() -> ui.dialog:
     with ui.dialog() as dialog, ui.card().classes("w-full max-w-lg"):
         ui.label(t("page_format_help_title")).classes("text-h6")
@@ -323,6 +399,8 @@ async def _show_editor(user: User, page=None, on_saved=None):
             title_input.on_value_change(
                 lambda e: slug_input.set_value(_slugify(e.value))
             )
+
+        _files_strip(user, page)
 
         help_dialog = _format_help()
         with ui.row().classes("items-center w-full gap-2"):

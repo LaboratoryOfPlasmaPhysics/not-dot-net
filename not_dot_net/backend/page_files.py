@@ -47,3 +47,15 @@ def delete_page_files(page_id) -> None:
 def page_file_count(page_id) -> int:
     folder = _root() / str(page_id)
     return sum(1 for f in folder.iterdir() if f.is_file()) if folder.is_dir() else 0
+
+
+def list_page_files(page_id) -> list[tuple[str, int]]:
+    """(name, size in bytes) of each file, by name."""
+    folder = _root() / str(page_id)
+    if not folder.is_dir():
+        return []
+    return sorted((f.name, f.stat().st_size) for f in folder.iterdir() if f.is_file())
+
+
+def delete_page_file(page_id, name: str) -> None:
+    page_file_path(page_id, name).unlink(missing_ok=True)

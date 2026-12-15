@@ -163,3 +163,41 @@ async def delete_page(page_id: uuid.UUID, actor=None) -> None:
         target_type="page", target_id=page_id,
         detail=f"slug={slug} title={title} published={published}",
     )
+
+
+PAGE_FILE_MAX_MB = 25
+
+
+def _base_name(name: str) -> str:
+    # Some browsers send the client's full path, with either separator.
+    return name.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+async def attach_page_file(page_id: uuid.UUID, name: str, content: bytes, actor=None) -> str:
+    """Store a file on a page, replacing one of the same name. Returns the stored name."""
+    from not_dot_net.backend.page_files import page_file_path, save_page_file
+
+    await check_permission(actor, MANAGE_PAGES)
+    name = _base_name(name)
+    page_file_path(page_id, name)  # raises ValueError for a name that leaves the folder
+    if len(content) > PAGE_FILE_MAX_MB * 1024 * 1024:
+        raise ValueError(f"File too large (max {PAGE_FILE_MAX_MB} MB)")
+    async with session_scope() as session:
+        page = await session.get(Page, page_id)
+    if page is None:
+        raise ValueError(f"Page {page_id} not found")
+    save_page_file(page_id, name, content)
+    await _audit_page("attach_file", page, actor, detail=f"slug={page.slug} file={name}")
+    return name
+
+
+async def remove_page_file(page_id: uuid.UUID, name: str, actor=None) -> None:
+    from not_dot_net.backend.page_files import delete_page_file
+
+    await check_permission(actor, MANAGE_PAGES)
+    async with session_scope() as session:
+        page = await session.get(Page, page_id)
+    if page is None:
+        raise ValueError(f"Page {page_id} not found")
+    delete_page_file(page_id, name)
+    await _audit_page("remove_file", page, actor, detail=f"slug={page.slug} file={name}")
