@@ -44,7 +44,8 @@ def _approved_request(label: str, fields: list[FieldConfig]) -> WorkflowConfig:
 _IF_ZRR = {"zrr": True}
 
 # Ported from the old intranet's forms (2026-12-15). New staff, remote access and
-# loan PCs already existed as onboarding, vpn_access and Bookings.
+# loan PCs already existed as onboarding, vpn_access and Bookings; onboarding's
+# returning-person picker also covers stay extensions.
 PORTED_FORMS: dict[str, WorkflowConfig] = {
     "visitor": _approved_request("Visitor", [
         _f("last_name", required=True, half_width=True), _f("first_name", required=True, half_width=True),
@@ -64,11 +65,6 @@ PORTED_FORMS: dict[str, WorkflowConfig] = {
         _f("nationality", "select", options_key="nationalities", half_width=True),
         _f("work_address", half_width=True),
         _f("start_date", "date", required=True, half_width=True), _f("end_date", "date", required=True, half_width=True),
-        _f("justification", "textarea", required=True),
-    ]),
-    "stay_extension": _approved_request("Stay extension", [
-        _f("person_email", "email", required=True),
-        _f("new_end_date", "date", required=True),
         _f("justification", "textarea", required=True),
     ]),
     "gas_bottle_purchase": _approved_request("Gas bottle purchase", [
@@ -285,7 +281,6 @@ def default_workflow_translations() -> dict[str, dict[str, str]]:
             "Bank details (RIB)": "RIB (relevé d'identité bancaire)",
             "Visitor": "Visiteur ou visiteuse",
             "External collaborator": "Collaboration extérieure",
-            "Stay extension": "Prolongation de séjour",
             "Gas bottle purchase": "Achat de bouteille de gaz",
             "Funding project": "Projet de financement",
         },

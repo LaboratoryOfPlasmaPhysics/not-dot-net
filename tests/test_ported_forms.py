@@ -1,5 +1,5 @@
 """Request types ported from the old intranet's forms (2026-12-15): visitor,
-external collaborator, stay extension, gas-bottle purchase, new funding project.
+external collaborator, gas-bottle purchase, new funding project.
 Prod keeps its saved workflows; only missing ones are added."""
 
 import uuid
@@ -25,7 +25,6 @@ SAMPLE = {
                 "site": "palaiseau", "start_date": "2027-01-04", "end_date": "2027-01-15"},
     "external_collaborator": {"last_name": "Doe", "first_name": "Jane", "email": "jane@example.org",
                               "start_date": "2027-01-04", "end_date": "2027-12-31", "justification": "Joint paper"},
-    "stay_extension": {"person_email": "jane@example.org", "new_end_date": "2027-12-31", "justification": "PhD"},
     "gas_bottle_purchase": {"gas_name": "Argon", "room": "01-1005", "funding_source": "anr"},
     "funding_project": {"call_name": "ANR AAPG 2027", "project_title": "Plasma waves",
                         "principal_investigator": "Jane Doe"},
@@ -51,9 +50,15 @@ async def people():
     return await _user("staff"), await _user("admin")
 
 
-def test_the_five_ported_forms_are_default_workflows():
+def test_the_four_ported_forms_are_default_workflows():
     assert set(PORTED_FORMS) == set(SAMPLE)
     assert set(PORTED_FORMS) <= set(default_workflows())
+
+
+def test_no_stay_extension_type_onboarding_covers_it():
+    """Onboarding's returning-person picker extends a stay and records the tenure;
+    a separate form recorded nothing (removed 2026-12-16)."""
+    assert "stay_extension" not in default_workflows()
 
 
 @pytest.mark.parametrize("key", list(SAMPLE))
