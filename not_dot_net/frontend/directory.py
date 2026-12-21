@@ -508,21 +508,40 @@ async def _render_edit(container, person: User, current_user: User, state: dict)
                                 ad_writable=None, stored_conn=None, on_done=done)
         return
 
-    from not_dot_net.backend.auth.ldap import get_user_connection, _query_writable_attributes
+    async def render(conn, writable, *, ask_password: bool):
+        await _render_edit_form(body, person, current_user, state,
+                                ad_writable=writable, stored_conn=conn,
+                                ad_probe_failed=conn is None, on_done=done,
+                                on_unlock=unlock if ask_password else None)
 
-    conn = get_user_connection(str(current_user.id))
-    writable: set[str] | None = set()
-    probe_failed = conn is None
-    if conn is not None:
-        try:
-            writable = await asyncio.to_thread(_query_writable_attributes, conn, person.ldap_dn)
-        except Exception:
-            probe_failed = True
-            writable = set()
+    async def unlock():
+        """The login's AD connection expires: ask the password again, here,
+        instead of sending the user to log out and back in."""
+        from not_dot_net.frontend.ad_credentials import prompt_ad_credentials
 
-    await _render_edit_form(body, person, current_user, state,
-                            ad_writable=writable, stored_conn=conn,
-                            ad_probe_failed=probe_failed, on_done=done)
+        async def on_bind(_user, _password):
+            conn, writable = await _live_ad_connection(current_user, person)
+            await render(conn, writable, ask_password=False)
+
+        await prompt_ad_credentials(current_user, on_bind, username=current_user.ldap_username)
+
+    conn, writable = await _live_ad_connection(current_user, person)
+    await render(conn, writable, ask_password=True)
+
+
+async def _live_ad_connection(current_user: User, person: User) -> tuple:
+    """The user's kept AD connection and what it may write on `person`, or
+    (None, empty) when it expired or AD closed it while idle."""
+    from not_dot_net.backend.auth import ldap
+
+    conn = ldap.get_user_connection(str(current_user.id))
+    if conn is None:
+        return None, set()
+    try:
+        return conn, await asyncio.to_thread(ldap._query_writable_attributes, conn, person.ldap_dn)
+    except Exception:
+        ldap.drop_user_connection(str(current_user.id))
+        return None, set()
 
 
 def _prompt_ad_credentials_then_save(person, current_user, save_callback):
@@ -539,7 +558,10 @@ def _prompt_ad_credentials_then_save(person, current_user, save_callback):
     async def _on_bind(_bind_user, _bind_pw):
         await save_callback(ad_conn=get_user_connection(str(current_user.id)))
 
-    asyncio.create_task(prompt_ad_credentials(current_user, _on_bind))
+    own = person.id == current_user.id
+    asyncio.create_task(prompt_ad_credentials(
+        current_user, _on_bind, username=current_user.ldap_username if own else None,
+    ))
 
 
 def _render_ad_enable_disable_button(container, person: User, current_user: User) -> None:
@@ -680,13 +702,18 @@ def _is_ad_writable(field_name: str, ad_writable: set[str] | None) -> bool:
 
 async def _render_edit_form(container, person: User, current_user: User, state: dict,
                             *, ad_writable: set[str] | None, stored_conn=None,
-                            ad_probe_failed: bool = False, on_done):
+                            ad_probe_failed: bool = False, on_done, on_unlock=None):
     container.clear()
     is_admin = await has_permissions(current_user, "manage_users")
     is_own = person.id == current_user.id
 
     with container:
-        if ad_probe_failed:
+        if ad_probe_failed and on_unlock is not None:
+            with ui.row().classes("items-center gap-2 mb-2"):
+                ui.icon("lock", color="primary").classes("text-sm")
+                ui.label(t("ad_fields_need_password")).classes("text-xs text-grey-8")
+                ui.button(t("unlock_ad_fields"), on_click=on_unlock).props("flat dense color=primary")
+        elif ad_probe_failed:
             # Otherwise every AD-backed field just greys out with no reason
             # given, and the user assumes they lack permission.
             with ui.row().classes("items-center gap-1 mb-2"):

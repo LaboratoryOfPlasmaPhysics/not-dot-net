@@ -26,7 +26,7 @@ def _bind_error_text(msg: str) -> str:
 
 
 async def prompt_ad_credentials(
-    current_user, on_bind: Callable[[str, str], Awaitable[None]]
+    current_user, on_bind: Callable[[str, str], Awaitable[None]], *, username: str | None = None
 ) -> None:
     """Show a credentials dialog. On successful bind, call on_bind(username, password).
 
@@ -35,7 +35,9 @@ async def prompt_ad_credentials(
     dialog = ui.dialog()
     with dialog, ui.card():
         ui.label(t("confirm_password_to_save_ad"))
-        username_input = ui.input(t("ad_admin_username")).props("outlined dense")
+        # Given a username, the user is confirming their own account, not an admin's.
+        username_input = ui.input(t("ad_username") if username else t("ad_admin_username"),
+                                  value=username or "").props("outlined dense")
         password_input = ui.input(t("password"), password=True).props("outlined dense")
         error_label = ui.label("").classes("text-negative")
 
