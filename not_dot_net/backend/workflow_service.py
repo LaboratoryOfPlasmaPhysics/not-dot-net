@@ -838,9 +838,11 @@ async def list_events_batch(
 
 
 async def list_all_requests(
-    since: datetime | None = None,
+    since: datetime | None = None, *, actor,
 ) -> list[WorkflowRequest]:
-    """Admin-only: list all requests."""
+    """Every request in the lab, with its form data: superusers only."""
+    if not await is_superuser_now(actor):
+        raise PermissionError("Only a superuser can list every request")
     async with session_scope() as session:
         query = select(WorkflowRequest).order_by(WorkflowRequest.created_at.desc())
         if since:
@@ -1000,7 +1002,7 @@ async def can_view_request(user, req: WorkflowRequest) -> bool:
     """Check if user is allowed to view this request."""
     if str(user.id) == str(req.created_by):
         return True
-    if await has_permissions(user, "view_audit_log"):
+    if await is_superuser_now(user):
         return True
     cfg = await workflows_config.get()
     wf = cfg.workflows.get(req.type)

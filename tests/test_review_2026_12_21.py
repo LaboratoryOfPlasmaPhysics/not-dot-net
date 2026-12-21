@@ -273,3 +273,38 @@ async def test_importing_page_files_needs_the_page_permission(tmp_path, monkeypa
 
     with pytest.raises(PermissionError):
         await import_zip(buf.getvalue(), actor=actor)
+
+
+async def _auditor_and_root():
+    from not_dot_net.backend.roles import RoleDefinition, roles_config
+    cfg = await roles_config.get()
+    cfg.roles["auditor"] = RoleDefinition(label="Auditor", permissions=["view_audit_log"])
+    await roles_config.set(cfg)
+    await _add("auditor@example.com")
+    await _change_user("auditor@example.com", role="auditor")
+    await _add("root@example.com", is_superuser=True)
+    users = await _users()
+    return users["auditor@example.com"], users["root@example.com"]
+
+
+async def test_only_a_superuser_opens_any_request():
+    """`view_audit_log` also opened every request's form data (H2): the
+    audit log is for checking activity, not reading newcomers' addresses."""
+    from types import SimpleNamespace
+    from not_dot_net.backend.workflow_service import can_view_request
+
+    auditor, root = await _auditor_and_root()
+    someone_elses = SimpleNamespace(created_by="nobody", type="no-such-workflow")
+
+    assert not await can_view_request(auditor, someone_elses)
+    assert await can_view_request(root, someone_elses)
+
+
+async def test_only_a_superuser_lists_every_request():
+    from not_dot_net.backend.workflow_service import list_all_requests
+
+    auditor, root = await _auditor_and_root()
+
+    with pytest.raises(PermissionError):
+        await list_all_requests(actor=auditor)
+    assert await list_all_requests(actor=root) == []

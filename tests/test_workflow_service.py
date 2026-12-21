@@ -751,6 +751,6 @@ async def test_period_filter_never_hides_open_requests():
 
     since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)
     mine = {r.id for r in await list_user_requests(user.id, since=since)}
-    everyone = {r.id for r in await list_all_requests(since=since)}
+    everyone = {r.id for r in await list_all_requests(since=since, actor=SYSTEM_ACTOR)}
     assert still_open.id in mine and still_open.id in everyone
     assert long_closed.id not in mine and long_closed.id not in everyone

@@ -8,7 +8,7 @@ from nicegui import ui
 
 
 from not_dot_net.backend.db import User
-from not_dot_net.backend.permissions import get_permissions, has_permissions
+from not_dot_net.backend.permissions import get_permissions, has_permissions, is_superuser_now
 from not_dot_net.backend.workflow_config import workflows_config
 from not_dot_net.backend.effect_retry import pending_effects
 from not_dot_net.backend.workflow_models import RequestStatus
@@ -224,7 +224,7 @@ def _requests_title_key(*, sees_all: bool) -> str:
 
 async def _render_my_requests(container, user: User):
     container.clear()
-    is_admin = await has_permissions(user, "view_audit_log")
+    is_admin = await is_superuser_now(user)
 
     period_options = {k: t(k) for k in TIME_PERIOD_DAYS}
 
@@ -248,7 +248,7 @@ async def _render_my_requests(container, user: User):
     async def load_table():
         since = _since_from_period(period_select.value)
         if is_admin:
-            requests = await list_all_requests(since=since)
+            requests = await list_all_requests(since=since, actor=user)
         else:
             requests = await list_user_requests(user.id, since=since)
         await _render_requests_table(table_container, requests)

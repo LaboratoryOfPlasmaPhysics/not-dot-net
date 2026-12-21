@@ -1,5 +1,6 @@
 """Tests for the new-request tab — workflow listing and rendering."""
 
+from not_dot_net.backend.permissions import SYSTEM_ACTOR
 from types import SimpleNamespace
 
 import pytest
@@ -109,7 +110,7 @@ async def test_returning_person_selection_prefills_and_submits(user: User):
     await user.should_see(t("request_created"))
 
     from not_dot_net.backend.workflow_service import list_all_requests
-    reqs = await list_all_requests()
+    reqs = await list_all_requests(actor=SYSTEM_ACTOR)
     assert len(reqs) == 1
     assert reqs[0].target_email == "alice.returning@test.com"
     assert reqs[0].data.get("returning_user_id") == returning_id

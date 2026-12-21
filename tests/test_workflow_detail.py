@@ -8,7 +8,7 @@ from not_dot_net.backend.workflow_service import create_request, submit_step
 from not_dot_net.backend.roles import RoleDefinition, roles_config
 
 
-async def _create_user(email="staff@test.com", role="staff") -> User:
+async def _create_user(email="staff@test.com", role="staff", is_superuser=False) -> User:
     get_session = asynccontextmanager(get_async_session)
     async with get_session() as session:
         user = User(
@@ -16,6 +16,7 @@ async def _create_user(email="staff@test.com", role="staff") -> User:
             email=email,
             hashed_password="x",
             role=role,
+            is_superuser=is_superuser,
         )
         session.add(user)
         await session.commit()
@@ -55,11 +56,11 @@ async def test_can_view_request_creator():
 
 
 async def test_can_view_request_admin():
-    """Admin with view_audit_log can view any request."""
+    """A superuser can view any request (view_audit_log alone no longer does)."""
     from not_dot_net.backend.workflow_service import can_view_request
     await _setup_roles()
     staff = await _create_user(email="creator2@test.com", role="staff")
-    admin = await _create_user(email="admin2@test.com", role="admin")
+    admin = await _create_user(email="admin2@test.com", role="admin", is_superuser=True)
     req = await create_request(
         workflow_type="vpn_access",
         created_by=staff.id,
