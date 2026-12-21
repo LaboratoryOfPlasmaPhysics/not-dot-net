@@ -35,7 +35,7 @@ from not_dot_net.backend.permissions import (
     permission,
     users_with_permission,
 )
-from not_dot_net.backend.tenure_service import add_tenure, close_tenure, current_tenure
+from not_dot_net.backend.tenure_service import add_tenure, close_tenure, tenure_running_on
 from not_dot_net.backend.workflow_ad_account import handle_ad_account_creation
 from not_dot_net.backend.workflow_config import workflows_config
 from not_dot_net.backend.workflow_effects import (
@@ -289,10 +289,11 @@ async def _resolve_tenure_subject(req: WorkflowRequest, hook) -> uuid.UUID | Non
 
 
 async def _close_previous_open_tenure(user_id: uuid.UUID, start_date: dt_date) -> None:
-    """A returning person's previous contract is usually still open (nobody
-    closed the internship before the PhD): it ends the day before the new one."""
-    previous = await current_tenure(user_id)
-    if previous is not None and previous.start_date < start_date:
+    """A returning person's previous contract is often still running (nobody
+    closed the internship before the PhD, or a fixed-term one ends later): it
+    ends the day before the new one."""
+    previous = await tenure_running_on(user_id, start_date)
+    if previous is not None:
         await close_tenure(previous.id, start_date - timedelta(days=1), actor=SYSTEM_ACTOR)
 
 

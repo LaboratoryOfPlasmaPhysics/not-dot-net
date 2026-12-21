@@ -27,7 +27,7 @@ from not_dot_net.frontend.i18n import format_datetime, get_locale, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.widgets import activatable, confirm_dialog, date_input, options_with, show_password_once
 from not_dot_net.backend.permissions import (
-    MANAGE_ROLES, check_permission, has_permissions, permission,
+    MANAGE_ROLES, check_permission, has_permissions, is_superuser_now, permission,
 )
 from not_dot_net.backend.ad_account_config import ad_account_config
 from not_dot_net.backend.auth.ldap import AD_ATTR_MAP, LdapModifyError, ldap_config, ldap_reset_password
@@ -173,7 +173,7 @@ async def authorize_user_update(actor, target: User, updates: dict) -> None:
         await check_permission(actor, MANAGE_USERS)
     if "role" in updates:
         await check_permission(actor, MANAGE_ROLES)
-    if target.is_superuser and not actor.is_superuser:
+    if target.is_superuser and not await is_superuser_now(actor):
         raise PermissionError("Only a superuser can edit a superuser")
 
 
@@ -217,6 +217,8 @@ async def _delete_user(user_id, actor=None):
         async with asynccontextmanager(get_user_db)(session) as user_db:
             async with asynccontextmanager(get_user_manager)(user_db) as manager:
                 user = await manager.get(user_id)
+                if user.is_superuser and not await is_superuser_now(actor):
+                    raise PermissionError("Only a superuser can delete a superuser")
                 victim = f"{user.full_name or ''} <{user.email}>".strip()
                 await manager.delete(user)
     await log_audit(

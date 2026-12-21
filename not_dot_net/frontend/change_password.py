@@ -7,11 +7,12 @@ from typing import Optional
 
 from fastapi import Depends, Request
 from nicegui import ui
+from sqlalchemy import func, select
 
 from not_dot_net.backend.audit import log_audit, request_ip
 from not_dot_net.backend.auth.ad_password import PasswordChangeError, change_own_password
 from not_dot_net.backend.auth.ldap import ldap_config
-from not_dot_net.backend.db import User
+from not_dot_net.backend.db import User, session_scope
 from not_dot_net.backend.users import current_active_user_optional, end_sessions
 from not_dot_net.frontend.i18n import apply_client_locale, t
 from not_dot_net.frontend.widgets import action_button
@@ -81,6 +82,13 @@ def _password_input(label: str, marker: str) -> ui.input:
     )
 
 
+async def _local_account(username: str) -> Optional[User]:
+    async with session_scope() as session:
+        return (await session.execute(
+            select(User).where(func.lower(User.ldap_username) == username.lower())
+        )).scalar_one_or_none()
+
+
 async def _change(username: str, old: str, new: str, user: Optional[User], client_ip: str) -> None:
     cfg = await ldap_config.get()
     # ldap3 and impacket are blocking; NiceGUI serves every client from one event loop.
@@ -93,8 +101,10 @@ async def _change(username: str, old: str, new: str, user: Optional[User], clien
         )
     except TimeoutError as exc:
         raise PasswordChangeError("unavailable") from exc
+    user = user or await _local_account(username)
     if user is not None:
-        # Whoever held this session before the change must not keep it (SEC-4).
+        # Whoever held a session before the change must not keep it (SEC-4),
+        # logged in here or not: the expired-password path has no session.
         await end_sessions(user.id)
     await log_audit(
         "auth", "password_change",

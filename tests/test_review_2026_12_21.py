@@ -9,7 +9,7 @@ from not_dot_net.backend.auth import ldap as ldap_module
 from not_dot_net.backend.db import User as UserRow, session_scope
 from not_dot_net.backend.workflow_models import WorkflowRequest
 from not_dot_net.frontend.i18n import t
-from tests.test_ldap_sync_identity import _add, _info, ad_returns  # noqa: F401
+from tests.test_ldap_sync_identity import _add, _info, _users, ad_returns  # noqa: F401
 from tests.test_token_page_ux import _token_request
 from tests.token_helpers import accept_any_code
 
@@ -107,3 +107,60 @@ async def test_a_code_entered_elsewhere_does_not_open_this_browser(user: User):
 
     await user.should_see(t("send_code"))
     await user.should_not_see("Phone")
+
+
+async def test_a_fixed_end_contract_is_cut_short_for_the_next_one():
+    """Only open-ended contracts were closed: a running fixed-term one made
+    the new contract overlap, and it was silently not recorded."""
+    from datetime import date
+
+    from not_dot_net.backend.permissions import SYSTEM_ACTOR
+    from not_dot_net.backend.tenure_service import add_tenure, list_tenures
+    from not_dot_net.backend.workflow_service import _record_tenure
+    from not_dot_net.config import TenureHookConfig
+    from tests.test_tenure_onboarding import _completed_request, _create_user
+
+    user = await _create_user("cdd-then-phd@test.com")
+    await add_tenure(user.id, "Intern", "CNRS", date(2026, 1, 1), date(2026, 12, 31), actor=SYSTEM_ACTOR)
+    req = await _completed_request(user, {"status": "PhD", "employer": "CNRS", "start_date": "2026-06-01"})
+
+    await _record_tenure(req, TenureHookConfig(), user.id)
+
+    intern, phd = await list_tenures(user.id)
+    assert intern.end_date == date(2026, 5, 31)
+    assert phd.start_date == date(2026, 6, 1)
+
+
+async def test_a_non_superuser_cannot_delete_a_superuser(monkeypatch):
+    """Editing a superuser was refused to non-superusers; deleting wasn't."""
+    from not_dot_net.frontend.directory import _delete_user
+
+    async def has_manage_users(*_a, **_k):
+        return None
+
+    monkeypatch.setitem(_delete_user.__globals__, "check_permission", has_manage_users)
+    await _add("root@example.com", is_superuser=True)
+    await _add("hr@example.com")
+    users = await _users()
+
+    with pytest.raises(PermissionError):
+        await _delete_user(users["root@example.com"].id, actor=users["hr@example.com"])
+    assert "root@example.com" in await _users()
+
+
+async def test_an_expired_password_change_ends_the_old_sessions(monkeypatch):
+    """Changed while logged out, nobody's sessions were ended: a stolen cookie
+    outlived the new password."""
+    import sys
+    page = sys.modules.get("not_dot_net.frontend.change_password")
+    if page is None:
+        import not_dot_net.frontend.change_password as page
+
+    await _add("alice@example.com", ldap_username="Alice")
+    monkeypatch.setitem(page._change.__globals__, "change_own_password", lambda *a, **k: None)
+
+    await page._change("alice", "Old!Pass1", "New!Pass2", None, "129.104.1.7")
+
+    async with session_scope() as session:
+        alice = (await session.execute(select(UserRow).where(UserRow.email == "alice@example.com"))).scalar_one()
+    assert alice.session_version == 1

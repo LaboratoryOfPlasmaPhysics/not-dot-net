@@ -139,6 +139,23 @@ async def current_tenure(user_id: uuid.UUID) -> UserTenure | None:
         return result.scalar_one_or_none()
 
 
+async def tenure_running_on(user_id: uuid.UUID, day: date) -> UserTenure | None:
+    """The contract that started before `day` and is still running on it,
+    open-ended or not."""
+    async with session_scope() as session:
+        result = await session.execute(
+            select(UserTenure)
+            .where(
+                UserTenure.user_id == user_id,
+                UserTenure.start_date < day,
+                (UserTenure.end_date == None) | (UserTenure.end_date >= day),  # noqa: E711
+            )
+            .order_by(UserTenure.start_date.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+
 async def avg_duration_by_status() -> dict[str, dict]:
     """Average tenure duration per status (only closed tenures)."""
     async with session_scope() as session:
