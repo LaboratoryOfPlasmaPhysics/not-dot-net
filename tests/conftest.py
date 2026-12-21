@@ -79,6 +79,8 @@ async def setup_db(request, monkeypatch):
 
         monkeypatch.setattr(vocabularies_module, "ensure_vocabularies_seeded",
                             _noop_seed_vocabularies)
+        monkeypatch.setattr(vocabularies_module, "ensure_default_term_labels",
+                            _noop_seed_vocabularies)
 
     from not_dot_net.backend.models import register_all_models
     register_all_models()

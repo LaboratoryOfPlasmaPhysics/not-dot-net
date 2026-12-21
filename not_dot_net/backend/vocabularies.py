@@ -170,6 +170,77 @@ _SEED_LABELS: dict[str, dict[str, str]] = {
 }
 
 
+def _en_fr(en: str, fr: str | None = None) -> dict[str, str]:
+    return {"en": en, "fr": fr or en}
+
+
+# Labels for the codes the lists were seeded with (and prod's own additions):
+# seeding stored codes only, so forms showed `intern` in both languages.
+DEFAULT_TERM_LABELS: dict[str, dict[str, dict[str, str]]] = {
+    "teams": {
+        "plasma_physics": _en_fr("Plasma Physics", "Physique des plasmas"),
+        "instrumentation": _en_fr("Instrumentation"),
+        "space_weather": _en_fr("Space Weather", "Météorologie de l'espace"),
+        "theory_&_simulation": _en_fr("Theory & Simulation", "Théorie et simulation"),
+        "administration": _en_fr("Administration"),
+    },
+    "sites": {"palaiseau": _en_fr("Palaiseau"), "jussieu": _en_fr("Jussieu")},
+    "employment_statuses": {
+        "cdd": _en_fr("Fixed-term contract (CDD)", "CDD"),
+        "cdi": _en_fr("Permanent contract (CDI)", "CDI"),
+        "intern": _en_fr("Intern", "Stagiaire"),
+        "phd": _en_fr("PhD student", "Doctorant·e"),
+        "postdoc": _en_fr("Postdoc", "Postdoctorant·e"),
+        "visiting_researcher": _en_fr("Visiting researcher", "Chercheur·se invité·e"),
+    },
+    "employers": {
+        "cnrs": _en_fr("CNRS"),
+        "sorbonne_université": _en_fr("Sorbonne Université"),
+        "polytechnique": _en_fr("École polytechnique"),
+        "cnes": _en_fr("CNES"),
+        "other": _en_fr("Other", "Autre"),
+    },
+    "transport_modes": {
+        "train": _en_fr("Train"),
+        "plane": _en_fr("Plane", "Avion"),
+        "avion": _en_fr("Plane", "Avion"),
+        "car": _en_fr("Car", "Voiture"),
+        "voiture_personnelle": _en_fr("Personal car", "Voiture personnelle"),
+        "voiture_de_service": _en_fr("Lab car", "Voiture de service"),
+        "autre": _en_fr("Other", "Autre"),
+    },
+    "funding_sources": {
+        "sorbonne_université": _en_fr("Sorbonne Université"),
+        "polytechnique": _en_fr("École polytechnique"),
+        "cnes": _en_fr("CNES"),
+        "anr": _en_fr("ANR"),
+        "esa": _en_fr("ESA"),
+        "autre": _en_fr("Other", "Autre"),
+    },
+}
+
+
+def with_default_labels(cfg: VocabulariesConfig) -> VocabulariesConfig:
+    """`cfg` with each known term's missing labels filled in; a label already
+    set (by an admin, say) is never replaced."""
+    def labelled(key: str, term: VocabularyTerm) -> VocabularyTerm:
+        defaults = DEFAULT_TERM_LABELS.get(key, {}).get(term.code, {})
+        return term.model_copy(update={"labels": {**defaults, **term.labels}})
+
+    return cfg.model_copy(update={"vocabularies": {
+        key: vocab.model_copy(update={"terms": [labelled(key, t) for t in vocab.terms]})
+        for key, vocab in cfg.vocabularies.items()
+    }})
+
+
+async def ensure_default_term_labels() -> None:
+    """Startup: give stored terms their missing default labels. Idempotent."""
+    cfg = await vocabularies_config.get()
+    filled = with_default_labels(cfg)
+    if filled != cfg:
+        await vocabularies_config.set(filled)
+
+
 async def _read_raw_org_lists() -> dict:
     async with session_scope() as session:
         row = await session.get(AppSetting, "org")

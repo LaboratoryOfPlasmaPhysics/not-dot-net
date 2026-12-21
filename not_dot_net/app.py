@@ -100,8 +100,9 @@ def create_app(
             from not_dot_net.backend.seeding import seed_fake_users
             await seed_fake_users()
 
-        from not_dot_net.backend.vocabularies import ensure_vocabularies_seeded
+        from not_dot_net.backend.vocabularies import ensure_default_term_labels, ensure_vocabularies_seeded
         await ensure_vocabularies_seeded()
+        await ensure_default_term_labels()
         logger.info("Vocabularies seeded")
 
         from not_dot_net.backend.mail_outbox import start_outbox_worker
