@@ -92,11 +92,15 @@ def effective_assignee(step: WorkflowStepConfig) -> tuple[str, str] | None:
 
 
 async def can_user_act(user, request, workflow: WorkflowConfig) -> bool:
-    """Check if a user can act on the current step."""
-    from not_dot_net.backend.permissions import has_permissions
+    """Check if a user can act on the current step, as the user is now: an
+    open tab holds the User from page load."""
+    from not_dot_net.backend.permissions import _current_state, has_permissions
 
     step = get_current_step_config(request, workflow)
     if step is None:
+        return False
+    user = await _current_state(user)
+    if user is None or not getattr(user, "is_active", True):
         return False
 
     match effective_assignee(step):

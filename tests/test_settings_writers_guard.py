@@ -161,7 +161,7 @@ async def test_the_export_leaves_tenures_out_without_manage_users(settings_only)
 
 async def test_importing_tenures_needs_manage_users(settings_only):
     from not_dot_net.backend.data_io import import_all
-    await import_all({"pages": []}, actor=settings_only)
+    await import_all({}, actor=settings_only)
     with pytest.raises(PermissionError):
         await import_all({"tenures": []}, actor=settings_only)
 

@@ -164,3 +164,93 @@ async def test_an_expired_password_change_ends_the_old_sessions(monkeypatch):
     async with session_scope() as session:
         alice = (await session.execute(select(UserRow).where(UserRow.email == "alice@example.com"))).scalar_one()
     assert alice.session_version == 1
+
+
+async def _stale_tab_user(email: str, **fields):
+    """The user as an open tab holds it, then changed in the database."""
+    await _add(email, **fields)
+    return (await _users())[email]
+
+
+async def _change_user(email: str, **fields) -> None:
+    async with session_scope() as session:
+        row = (await session.execute(select(UserRow).where(UserRow.email == email))).scalar_one()
+        for key, value in fields.items():
+            setattr(row, key, value)
+        await session.commit()
+
+
+def _one_step(**assignee):
+    from types import SimpleNamespace
+    from not_dot_net.config import WorkflowConfig, WorkflowStepConfig
+    wf = WorkflowConfig(label="W", steps=[WorkflowStepConfig(key="s", type="form", actions=["submit"], **assignee)])
+    return wf, SimpleNamespace(current_step="s", target_email="ann@example.com", created_by=None)
+
+
+async def test_a_deactivated_user_cannot_act_from_an_open_tab():
+    """The step check used the user captured when the tab opened."""
+    from not_dot_net.backend.workflow_engine import can_user_act
+    wf, req = _one_step(assignee="target_person")
+    stale = await _stale_tab_user("ann@example.com")
+    assert await can_user_act(stale, req, wf)
+
+    await _change_user("ann@example.com", is_active=False)
+
+    assert not await can_user_act(stale, req, wf)
+
+
+async def test_a_role_change_applies_to_an_open_tab():
+    from not_dot_net.backend.workflow_engine import can_user_act
+    wf, req = _one_step(assignee_role="hr")
+    stale = await _stale_tab_user("bob@example.com")
+    await _change_user("bob@example.com", role="hr")
+
+    assert stale.role == ""
+    assert await can_user_act(stale, req, wf)
+
+
+async def _settings_admin(*permissions: str) -> UserRow:
+    from not_dot_net.backend.roles import RoleDefinition, roles_config
+    cfg = await roles_config.get()
+    cfg.roles["settings"] = RoleDefinition(label="Settings", permissions=["manage_settings", *permissions])
+    await roles_config.set(cfg)
+    await _add("settings@example.com")
+    await _change_user("settings@example.com", role="settings")
+    return (await _users())["settings@example.com"]
+
+
+async def _page_slugs() -> list[str]:
+    from not_dot_net.backend.page_models import Page
+    async with session_scope() as session:
+        return list((await session.execute(select(Page.slug))).scalars())
+
+
+_PAGE = {"slug": "hello", "title": "Hello", "content": "x", "published": True}
+
+
+async def test_importing_pages_needs_the_page_permission():
+    """A settings admin could publish pages they may not edit."""
+    from not_dot_net.backend.data_io import import_all
+    actor = await _settings_admin()
+
+    with pytest.raises(PermissionError):
+        await import_all({"pages": [_PAGE]}, actor=actor)
+    assert await _page_slugs() == []
+
+
+async def test_a_refused_import_saves_nothing():
+    """Pages were committed before the tenure check refused the bundle."""
+    from not_dot_net.backend.data_io import import_all
+    actor = await _settings_admin("manage_pages")
+
+    with pytest.raises(PermissionError):
+        await import_all({"pages": [_PAGE], "tenures": []}, actor=actor)
+    assert await _page_slugs() == []
+
+
+async def test_imported_pages_need_a_valid_slug():
+    from not_dot_net.backend.data_io import import_pages
+    result = await import_pages([_PAGE, {**_PAGE, "slug": "Bad Slug/.."}])
+
+    assert await _page_slugs() == ["hello"]
+    assert result["skipped"] == 1

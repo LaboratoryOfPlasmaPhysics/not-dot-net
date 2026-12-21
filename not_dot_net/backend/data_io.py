@@ -20,7 +20,7 @@ from not_dot_net.backend.booking_models import Resource, ResourceStatus
 from not_dot_net.backend.db import session_scope, User
 from not_dot_net.backend.page_files import page_file_url, save_page_file
 from not_dot_net.backend.page_models import Page
-from not_dot_net.backend.page_service import clean_section
+from not_dot_net.backend.page_service import _validate_slug, clean_section
 from not_dot_net.backend.tenure_service import UserTenure
 
 
@@ -172,6 +172,14 @@ async def export_all(*, actor) -> dict:
     return data
 
 
+def _is_valid_slug(slug: str) -> bool:
+    try:
+        _validate_slug(slug)
+    except ValueError:
+        return False
+    return True
+
+
 async def import_pages(data: list[dict], *, replace: bool = False) -> dict[str, int]:
     items, skipped = _iter_import_items(data)
     created, updated = 0, 0
@@ -179,7 +187,7 @@ async def import_pages(data: list[dict], *, replace: bool = False) -> dict[str, 
         for item in items:
             slug = _clean_text(item.get("slug"))
             title = _clean_text(item.get("title"))
-            if not slug or not title:
+            if not title or not _is_valid_slug(slug):
                 skipped += 1
                 continue
             existing = (await session.execute(
@@ -302,18 +310,24 @@ async def _tenure_starting(session, user_id, start_date) -> UserTenure | None:
 
 async def import_all(data: dict, *, replace: bool = False, actor=None) -> dict:
     """Bulk-import pages, resources and tenures. Requires `manage_settings`,
-    and `manage_users` for tenures (SEC-7)."""
+    plus the permission that edits each kind of data (SEC-7). Every check runs
+    before anything is written, so a refused bundle leaves nothing behind."""
     from not_dot_net.backend.permissions import check_permission
     await check_permission(actor, "manage_settings")
+    for key, perm in _IMPORT_PERMISSIONS.items():
+        if key in data:
+            await check_permission(actor, perm)
     result = {}
     if "pages" in data:
         result["pages"] = await import_pages(data["pages"], replace=replace)
     if "resources" in data:
         result["resources"] = await import_resources(data["resources"], replace=replace)
     if "tenures" in data:
-        await check_permission(actor, "manage_users")
         result["tenures"] = await import_tenures(data["tenures"], replace=replace)
     return result
+
+
+_IMPORT_PERMISSIONS = {"pages": "manage_pages", "resources": "manage_bookings", "tenures": "manage_users"}
 
 
 @dataclass(frozen=True)
