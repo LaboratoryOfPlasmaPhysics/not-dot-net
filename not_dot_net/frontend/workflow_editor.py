@@ -879,6 +879,10 @@ class WorkflowEditorDialog:
             ui.switch(t("field_encrypted"), value=field.encrypted,
                       on_change=lambda e, i=idx, w=wf_key, sk=step_key:
                           self.set_field_attr(w, sk, i, "encrypted", e.value))
+            if field.type in ("text", "email"):
+                ui.switch(t("field_suggest_people"), value=field.suggest_people,
+                          on_change=lambda e, i=idx, w=wf_key, sk=step_key:
+                              self.set_field_attr(w, sk, i, "suggest_people", e.value))
 
             # visible_when picker — same-step checkbox + value, v1
             wf = self.working_copy.workflows[wf_key]

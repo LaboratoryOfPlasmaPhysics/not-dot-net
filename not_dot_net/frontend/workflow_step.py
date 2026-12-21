@@ -6,6 +6,9 @@ from datetime import date as dt_date
 
 import httpx2
 from nicegui import ui
+from sqlalchemy import select
+
+from not_dot_net.backend.db import User, session_scope
 
 from not_dot_net.backend.field_definitions import field_definitions_config, resolve_step_fields
 from not_dot_net.backend.vocabularies import resolve_terms, term_label
@@ -274,7 +277,8 @@ async def _render_input(field_cfg, data, fields, files, on_file_upload, max_uplo
         fields[field_cfg.name] = loc_select
     elif field_cfg.type == "email":
         fields[field_cfg.name] = ui.input(
-            label=label, value=value, validation={t("invalid_email"): lambda v: "@" in v if v else True}
+            label=label, value=value, validation={t("invalid_email"): lambda v: "@" in v if v else True},
+            autocomplete=await _people_suggestions(field_cfg),
         ).props("outlined dense type=email").classes(width_class)
     elif field_cfg.type == "phone":
         from not_dot_net.backend.phone_validation import is_valid_phone
@@ -288,8 +292,19 @@ async def _render_input(field_cfg, data, fields, files, on_file_upload, max_uplo
         ).classes(width_class)
     else:
         fields[field_cfg.name] = ui.input(
-            label=label, value=value
+            label=label, value=value, autocomplete=await _people_suggestions(field_cfg),
         ).props("outlined dense").classes(width_class)
+
+
+async def _people_suggestions(field_cfg) -> list[str]:
+    """Lab members' emails for an email field, full names for a text one.
+    Inactive people too: a returning person usually is."""
+    if not field_cfg.suggest_people:
+        return []
+    column = User.email if field_cfg.type == "email" else User.full_name
+    async with session_scope() as session:
+        values = (await session.execute(select(column).where(column.is_not(None)))).scalars()
+        return sorted({v for v in values if v})
 
 
 async def _render_ad_account_creation_form(step, prefill, on_submit):

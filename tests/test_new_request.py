@@ -42,9 +42,10 @@ async def test_new_request_skips_workflows_without_steps(user: User, admin_user)
     await user.should_not_see("Empty")
 
 
-async def test_returning_person_selection_prefills_and_submits(user: User):
-    """R-02: selecting a returning person must prefill contact_email and
-    deliver returning_user_id into the created request's data."""
+async def test_a_returning_persons_email_is_suggested_and_linked(user: User):
+    """R-02: the contact email suggests lab members (inactive ones too: a
+    returning person usually is), and a known email delivers returning_user_id
+    into the created request's data."""
     import uuid as _uuid
     from not_dot_net.backend.db import User as DbUser, session_scope
     from not_dot_net.config import FieldConfig
@@ -69,7 +70,7 @@ async def test_returning_person_selection_prefills_and_submits(user: User):
             steps=[
                 WorkflowStepConfig(
                     key="initiation", type="form", assignee="requester",
-                    fields=[FieldConfig(name="contact_email", type="email",
+                    fields=[FieldConfig(name="contact_email", type="email", suggest_people=True,
                                         required=True, label="contact_email")],
                     actions=["submit"],
                 ),
@@ -93,18 +94,11 @@ async def test_returning_person_selection_prefills_and_submits(user: User):
 
     await user.open("/_nr_returning")
     user.find(kind=ui.card).click()
-    await user.should_see(t("search_existing"))
+    await user.should_see(t("contact_email"))
 
-    user.find(t("search_by_name_email")).type("Alice").trigger("keyup")
-    await user.should_see("Alice Returning")
-    # click the ui.item itself — the simulation does not bubble clicks up
-    # from the matched ItemSection child
-    user.find(kind=ui.item).click()
-    await user.should_see("Returning: Alice Returning")
-
-    # The visible contact_email field must now hold the selected email.
     email_input = user.find(t("contact_email"), kind=ui.input).elements.pop()
-    assert email_input.value == "alice.returning@test.com"
+    assert "alice.returning@test.com" in email_input.props["_autocomplete"]
+    email_input.value = "Alice.Returning@test.com"
 
     user.find(t("submit")).click()
     await user.should_see(t("request_created"))

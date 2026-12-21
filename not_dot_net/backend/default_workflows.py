@@ -75,7 +75,7 @@ PORTED_FORMS: dict[str, WorkflowConfig] = {
     ]),
     "funding_project": _approved_request("Funding project", [
         _f("call_name", required=True), _f("project_title", required=True),
-        _f("principal_investigator", required=True, half_width=True), _f("partner_labs", half_width=True),
+        _f("principal_investigator", required=True, half_width=True, suggest_people=True), _f("partner_labs", half_width=True),
         _f("start_date", "date", half_width=True), _f("project_duration_months", half_width=True),
         _f("requested_amount", half_width=True), _f("lpp_participants", "textarea"),
         _f("comments", "textarea"),
@@ -110,8 +110,9 @@ def default_workflows() -> dict[str, WorkflowConfig]:
                     type="form",
                     assignee="requester",
                     fields=[
-                        FieldConfig(name="target_name", type="text", required=True, label="target_name"),
-                        FieldConfig(name="target_email", type="email", required=True, label="target_email"),
+                        FieldConfig(name="target_name", type="text", required=True, label="target_name", suggest_people=True),
+                        FieldConfig(name="target_email", type="email", required=True, label="target_email",
+                                    suggest_people=True),
                         FieldConfig(name="justification", type="textarea", required=False, label="justification"),
                     ],
                     actions=["submit"],
@@ -155,7 +156,7 @@ def default_workflows() -> dict[str, WorkflowConfig]:
                     assignee="requester",
                     fields=[
                         FieldConfig(name="contact_email", type="email", required=True, label="contact_email",
-                                    help="contact_email_help"),
+                                    help="contact_email_help", suggest_people=True),
                         FieldConfig(name="status", type="select", required=True, label="status", options_key="employment_statuses"),
                         FieldConfig(name="employer", type="select", required=True, label="employer", options_key="employers"),
                         FieldConfig(name="start_date", type="date", required=True, label="start_date"),

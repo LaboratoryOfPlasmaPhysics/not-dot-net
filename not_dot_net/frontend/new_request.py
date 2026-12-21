@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 
 from nicegui import app, ui
-from sqlalchemy import delete as sa_delete, select, or_
+from sqlalchemy import delete as sa_delete, func, select
 
 from not_dot_net.backend.db import User, session_scope
 from not_dot_net.backend.encrypted_storage import delete_encrypted_by_id, unlink_encrypted_blob
@@ -33,24 +33,14 @@ StagedUpload = tuple[bytes, str, str]
 logger = logging.getLogger(__name__)
 
 
-async def _search_users(query: str) -> list[dict]:
-    """Search all users (including inactive) by name or email."""
-    if not query or len(query) < 2:
-        return []
+async def _account_id_by_email(email: str | None) -> str | None:
+    if not email:
+        return None
     async with session_scope() as session:
-        pattern = f"%{query}%"
-        result = await session.execute(
-            select(User).where(
-                or_(
-                    User.full_name.ilike(pattern),
-                    User.email.ilike(pattern),
-                )
-            ).limit(10)
-        )
-        return [
-            {"id": str(u.id), "email": u.email, "name": u.full_name or u.email, "active": u.is_active}
-            for u in result.scalars().all()
-        ]
+        account = (await session.execute(
+            select(User.id).where(func.lower(User.email) == email.strip().lower())
+        )).scalar_one_or_none()
+    return str(account) if account else None
 
 
 async def _persist_staged_uploads(
@@ -204,25 +194,11 @@ async def render(user: User):
                     fc.set_visibility(True)
                     with fc:
                         prefill = dict(prefill_data or {})
-                        selection: dict = {}
-                        rendered_fields: dict = {}
                         staged_uploads: dict[str, StagedUpload] = {}
                         uploaded_files: dict[str, str] = {}
 
-                        # Offered by whichever workflows declare a tenure hook —
-                        # keying this on the literal "onboarding" broke the link
-                        # silently the moment the workflow was renamed.
                         tenure_hook = wf.tenure
                         email_field_name = wf.target_email_field
-                        if tenure_hook is not None:
-                            def on_select(match: dict, fname=email_field_name):
-                                selection["user_id"] = match["id"]
-                                selection["email"] = match["email"]
-                                email_field = rendered_fields.get(fname) if fname else None
-                                if email_field is not None:
-                                    email_field.set_value(match["email"])
-
-                            _render_returning_search(on_select)
 
                         async def handle_file_upload(field_name, event):
                             upload = event.file
@@ -240,25 +216,23 @@ async def render(user: User):
                             uploaded_files[field_name] = filename
                             ui.notify(t("uploaded").format(filename=filename), color="positive")
 
-                        async def submit_with_selection(
+                        async def submit_linking_returning(
                             data, _submit=submit_fn, hook=tenure_hook, fname=email_field_name,
                         ):
                             merged = dict(data)
-                            # Link the returning person only while the email still
-                            # matches the selection — editing it cancels the link.
-                            if selection and fname and data.get(fname) == selection.get("email"):
-                                merged[hook.returning_user_field] = selection["user_id"]
+                            # A known email is a returning person: their history continues.
+                            if hook is not None and fname:
+                                if returning := await _account_id_by_email(data.get(fname)):
+                                    merged[hook.returning_user_field] = returning
                             await _submit(merged, staged_uploads=staged_uploads)
 
-                        rendered_fields.update(
-                            await render_step_form(
-                                step,
-                                prefill,
-                                on_submit=submit_with_selection,
-                                files=uploaded_files,
-                                on_file_upload=handle_file_upload,
-                                max_upload_size_mb=max_upload_size_mb,
-                            )
+                        await render_step_form(
+                            step,
+                            prefill,
+                            on_submit=submit_linking_returning,
+                            files=uploaded_files,
+                            on_file_upload=handle_file_upload,
+                            max_upload_size_mb=max_upload_size_mb,
                         )
 
                 async def toggle_form(fc=form_container, step=first_step, key=wf_key, open_fn=_open_form):
@@ -276,32 +250,3 @@ async def render(user: User):
                     clone_data = {k: v for k, v in clone.get("data", {}).items() if k not in _CLONE_DATE_FIELDS}
                     ui.timer(0, lambda fc=form_container, step=first_step, key=wf_key, cd=clone_data:
                              _open_form(fc, step, key, prefill_data=cd), once=True)
-
-
-def _render_returning_search(on_select) -> None:
-    """Render returning-person search. Calls on_select(match) on selection."""
-    with ui.expansion(t("search_existing"), icon="search").classes("w-full mb-2"):
-        search_input = ui.input(label=t("search_by_name_email")).props("outlined dense")
-        results_container = ui.column().classes("w-full")
-
-        async def on_search(e):
-            matches = await _search_users(search_input.value)
-            results_container.clear()
-            with results_container:
-                for match in matches:
-                    active_label = "" if match["active"] else f" ({t('inactive').lower()})"
-
-                    async def select_user(m=match, lbl=active_label):
-                        on_select(m)
-                        search_input.value = m["name"]
-                        results_container.clear()
-                        with results_container:
-                            ui.chip(
-                                t("returning_person_chip", name=f"{m['name']}{lbl}"),
-                                icon="person",
-                                color="blue",
-                            )
-
-                    ui.item(f"{match['name']} — {match['email']}{active_label}", on_click=select_user)
-
-        search_input.on("keyup", on_search, throttle=0.3)
