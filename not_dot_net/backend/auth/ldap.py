@@ -204,8 +204,11 @@ def default_ldap_connect(ldap_cfg: LdapConfig, username: str, password: str) -> 
     conn = Connection(server, user=bind_user, password=password, auto_bind=AUTO_BIND_NONE,
                       receive_timeout=RECEIVE_TIMEOUT_S)
     conn.open()
-    if ldap_cfg.tls_mode == TlsMode.START_TLS:
-        conn.start_tls()
+    # ldap3 reports a refused StartTLS by returning False: binding anyway
+    # would send the password in clear.
+    if ldap_cfg.tls_mode == TlsMode.START_TLS and not conn.start_tls():
+        conn.unbind()
+        raise LDAPException("StartTLS failed: refusing to bind in clear")
     if not conn.bind():
         result = conn.result or {}
         conn.unbind()
@@ -879,8 +882,8 @@ async def sync_all_from_ldap(
                 continue
             match = _match_existing_user(info, users_by_sam, users_by_email)
             if match is _CONFLICT:
-                result.errors.append(f"{info.email}: already linked to another AD account")
-                logger.warning("AD sync: '%s' matches a local account linked to another sAMAccountName", info.email)
+                result.errors.append(f"{info.email}: local account is a superuser or linked to another AD account")
+                logger.warning("AD sync: '%s' matches a local account AD may not link (superuser or other sAMAccountName)", info.email)
                 continue
             if match is not None:
                 _apply_ldap_info(match, info)
@@ -914,15 +917,18 @@ def _match_existing_user(info: LdapUserInfo, users_by_sam: dict, users_by_email:
     """The local user an AD entry belongs to, None for a new one, or _CONFLICT.
 
     sAMAccountName first: it survives a mail change. Email only links an
-    account not yet tied to another sAMAccountName (same rule as login).
+    account not yet tied to another sAMAccountName, and never a superuser's
+    (same rule as login: anyone able to set `mail` would take it over).
     """
     sam = (info.sam_account_name or "").lower()
     if sam and sam in users_by_sam:
         return users_by_sam[sam]
     by_email = users_by_email.get(info.email.lower())
-    if by_email is None or not by_email.ldap_username or by_email.ldap_username.lower() == sam:
-        return by_email
-    return _CONFLICT
+    if by_email is None:
+        return None
+    if by_email.ldap_username:
+        return by_email if by_email.ldap_username.lower() == sam else _CONFLICT
+    return _CONFLICT if by_email.is_superuser else by_email
 
 
 def _retire_missing_ad_users(users: list, seen: set[int]) -> int:

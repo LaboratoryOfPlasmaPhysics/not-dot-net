@@ -141,6 +141,8 @@ async def _newcomer_account(request, form_data: dict) -> User:
             select(User).where(func.lower(User.email).in_(emails))
         )).scalars()}
         existing = next((found[e] for e in emails if e in found), None)
+        if existing is not None and existing.is_superuser:
+            raise ValueError(f"{existing.email} is a superuser: link its AD account by hand")
         if existing is not None:
             return existing
         account = User(

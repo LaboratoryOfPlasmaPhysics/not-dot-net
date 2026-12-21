@@ -1,6 +1,6 @@
 """Token page with email verification code gate."""
 
-from nicegui import ui
+from nicegui import app, ui
 
 from not_dot_net.backend.verification import (
     generate_verification_code,
@@ -12,6 +12,7 @@ from not_dot_net.backend.field_definitions import resolve_step_fields
 from not_dot_net.backend.workflow_config import workflows_config
 from not_dot_net.backend.workflow_service import (
     get_request_by_token,
+    hash_token,
     save_draft,
     submit_step,
     token_session_is_verified,
@@ -60,6 +61,23 @@ def _make_save_draft_handler(request_id, token: str):
         ui.notify(t("draft_saved"), color="positive")
 
     return handle_save_draft
+
+
+def _verified_key(request_id) -> str:
+    return f"token_verified:{request_id}"
+
+
+def _remember_verified(request_id, token: str) -> None:
+    app.storage.user[_verified_key(request_id)] = hash_token(token)
+
+
+async def _verified_in_this_browser(request_id, token: str) -> bool:
+    """A reload keeps the form open, but only in the browser that entered the
+    code: the backend's verified mark is per request, and a forwarded link
+    must still ask for the code."""
+    if app.storage.user.get(_verified_key(request_id)) != hash_token(token):
+        return False
+    return await token_session_is_verified(request_id, token)
 
 
 def mask_email(address: str) -> str:
@@ -158,6 +176,7 @@ def setup():
                         notify_error(e)
                         return
                     if valid:
+                        _remember_verified(request.id, tok)
                         cont.clear()
                         with cont:
                             await _render_form(cont, request, tok, step, workflow)
@@ -222,6 +241,8 @@ def setup():
                     _intro(req, requester)
                     ui.label(t("too_many_attempts")).classes("text-negative")
                     ui.label(t("too_many_attempts_help")).classes("text-sm text-grey")
+                elif await _verified_in_this_browser(req.id, token):
+                    await _render_form(container, req, token, step_config, wf)
                 elif await has_valid_code(req.id):
                     _render_code_input(container, req, token, step_config, wf, send_code)
                 else:
