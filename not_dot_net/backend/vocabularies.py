@@ -149,8 +149,9 @@ async def list_vocabularies() -> list[VocabularyView]:
 # ---------------------------------------------------------------------------
 
 _SEED_DEFAULTS: dict[str, list[str]] = {
-    "teams": ["Plasma Physics", "Instrumentation", "Space Weather",
-              "Theory & Simulation", "Administration"],
+    # The lab's teams, per the 2025 welcome booklet.
+    "teams": ["Direction", "Administration", "Informatique",
+              "Plasmas de fusion", "Plasmas froids", "Plasmas spatiaux"],
     "sites": ["Palaiseau", "Jussieu"],
     "employment_statuses": ["CDD", "CDI", "Intern", "PhD", "PostDoc", "Visiting Researcher"],
     "employers": ["CNRS", "Sorbonne Université", "Polytechnique", "CNES", "Other"],
@@ -182,7 +183,12 @@ DEFAULT_TERM_LABELS: dict[str, dict[str, dict[str, str]]] = {
         "instrumentation": _en_fr("Instrumentation"),
         "space_weather": _en_fr("Space Weather", "Météorologie de l'espace"),
         "theory_&_simulation": _en_fr("Theory & Simulation", "Théorie et simulation"),
-        "administration": _en_fr("Administration"),
+        "administration": _en_fr("Administration", "Équipe administrative"),
+        "direction": _en_fr("Management", "Direction"),
+        "informatique": _en_fr("IT", "Équipe informatique"),
+        "plasmas_de_fusion": _en_fr("Fusion Plasmas", "Plasmas de fusion"),
+        "plasmas_froids": _en_fr("Low-Temperature Plasmas", "Plasmas froids"),
+        "plasmas_spatiaux": _en_fr("Space Plasmas", "Plasmas spatiaux"),
     },
     "sites": {"palaiseau": _en_fr("Palaiseau"), "jussieu": _en_fr("Jussieu")},
     "employment_statuses": {
