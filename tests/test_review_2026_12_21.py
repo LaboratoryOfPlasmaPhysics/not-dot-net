@@ -254,3 +254,22 @@ async def test_imported_pages_need_a_valid_slug():
 
     assert await _page_slugs() == ["hello"]
     assert result["skipped"] == 1
+
+
+async def test_importing_page_files_needs_the_page_permission(tmp_path, monkeypatch):
+    """A zip listing files but no pages skipped the page check, yet stored the
+    files on existing pages and rewrote their links."""
+    import io
+    import json
+    import zipfile
+    from not_dot_net.backend.data_io import import_zip
+
+    monkeypatch.setenv("NDN_DATA_DIR", str(tmp_path))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("bundle.json", json.dumps({"files": [{"page": "doc", "name": "a.pdf", "source_url": ""}]}))
+        zf.writestr("files/doc/a.pdf", b"%PDF")
+    actor = await _settings_admin()
+
+    with pytest.raises(PermissionError):
+        await import_zip(buf.getvalue(), actor=actor)

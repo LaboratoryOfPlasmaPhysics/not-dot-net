@@ -327,7 +327,10 @@ async def import_all(data: dict, *, replace: bool = False, actor=None) -> dict:
     return result
 
 
-_IMPORT_PERMISSIONS = {"pages": "manage_pages", "resources": "manage_bookings", "tenures": "manage_users"}
+_IMPORT_PERMISSIONS = {
+    "pages": "manage_pages", "files": "manage_pages",
+    "resources": "manage_bookings", "tenures": "manage_users",
+}
 
 
 @dataclass(frozen=True)
