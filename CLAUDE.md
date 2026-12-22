@@ -164,7 +164,7 @@ Shared look and behaviour (UX review 2026-12-22):
 - Details of a card open in `widgets.SidePanel` (People, Bookings), never inside the card.
 - `_render_form` returns `on_screen()`, the values typed but not saved; the mail and LDAP tests use it and re-check the right on each click.
 - A new permission needs `perm_<key>` and `perm_<key>_help` in both languages (a test checks).
-- A page with several forms (Settings) names each one: `guard_unsaved(widgets, form=key)` / `nothing_unsaved(key)`.
+- A form in Settings uses `leaving.UnsavedChanges(widgets, form=key)` (`draw_note()` beside Save, `saved()` after a save); an edit window calls `leaving.guard_dialog(dialog, key)`.
 - A vocabulary is deleted only through `vocabulary_usage.delete_vocabulary`, which refuses one that a form or the app reads.
 - `User.other_phones` is comma-separated here and multi-valued in AD (`otherTelephone`); AD writes go through `ldap.modify_payload()`.
 - "Label: value" goes through `i18n.labelled()` (French spaces its colon).

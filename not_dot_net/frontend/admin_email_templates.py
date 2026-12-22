@@ -9,7 +9,7 @@ from not_dot_net.backend.email_templates import (
 )
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.i18n import labelled, t
-from not_dot_net.frontend.leaving import guard_unsaved, nothing_unsaved
+from not_dot_net.frontend.leaving import UnsavedChanges
 from not_dot_net.frontend.widgets import confirm_dialog
 
 
@@ -57,7 +57,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user, mark_customised) -> None:
     body_fr = ui.codemirror(value=tmpl.body_fr, language="html").classes("w-full grow") \
         .style("min-height:0").mark(f"{ev.key}-body_fr")
 
-    guard_unsaved([subject, body, subject_fr, body_fr], form=f"mail-{ev.key}")
+    unsaved = UnsavedChanges([subject, body, subject_fr, body_fr], form=f"mail-{ev.key}")
 
     def edited() -> EmailTemplate:
         return EmailTemplate(subject=subject.value, body=body.value,
@@ -83,7 +83,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user, mark_customised) -> None:
         except PermissionError as exc:
             notify_error(exc)
             return
-        nothing_unsaved(f"mail-{ev.key}")
+        unsaved.saved()
         mark_customised()
         ui.notify(t("saved"), type="positive")
 
@@ -97,7 +97,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user, mark_customised) -> None:
         d = DEFAULT_TEMPLATES[ev.key]
         subject.value, body.value = d.subject, d.body
         subject_fr.value, body_fr.value = d.subject_fr, d.body_fr
-        nothing_unsaved(f"mail-{ev.key}")
+        unsaved.saved()
         mark_customised()
         ui.notify(t("reset_done"), type="info")
 
@@ -107,6 +107,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user, mark_customised) -> None:
         ui.button(t("preview"), on_click=do_preview).props("flat")
         ui.button(t("save"), on_click=save).mark(f"{ev.key}-save")
         ui.button(t("reset_to_default"), on_click=ask_reset.open).props("flat color=negative").mark(f"{ev.key}-reset")
+        unsaved.draw_note()
 
 
 def _layout_editor(cfg: MailTemplatesConfig, user, mark_customised) -> None:
@@ -114,7 +115,7 @@ def _layout_editor(cfg: MailTemplatesConfig, user, mark_customised) -> None:
     ui.label(t("email_layout_help")).classes("text-xs text-grey-8")
     layout = ui.codemirror(value=cfg.layout or DEFAULT_LAYOUT, language="html") \
         .classes("w-full grow").style("min-height:0")
-    guard_unsaved([layout], form="mail-layout")
+    unsaved = UnsavedChanges([layout], form="mail-layout")
     preview = ui.html().classes("w-full border q-pa-sm")
 
     def do_preview():
@@ -136,7 +137,7 @@ def _layout_editor(cfg: MailTemplatesConfig, user, mark_customised) -> None:
         except PermissionError as exc:
             notify_error(exc)
             return
-        nothing_unsaved("mail-layout")
+        unsaved.saved()
         mark_customised()
         ui.notify(t("saved"), type="positive")
 
@@ -148,7 +149,7 @@ def _layout_editor(cfg: MailTemplatesConfig, user, mark_customised) -> None:
             notify_error(exc)
             return
         layout.value = DEFAULT_LAYOUT
-        nothing_unsaved("mail-layout")
+        unsaved.saved()
         mark_customised()
         ui.notify(t("reset_done"), type="info")
 
@@ -158,3 +159,4 @@ def _layout_editor(cfg: MailTemplatesConfig, user, mark_customised) -> None:
         ui.button(t("preview"), on_click=do_preview).props("flat")
         ui.button(t("save"), on_click=save)
         ui.button(t("reset_to_default"), on_click=ask_reset.open).props("flat color=negative").mark("layout-reset")
+        unsaved.draw_note()

@@ -9,6 +9,7 @@ from not_dot_net.backend.vocabularies import (
 )
 from not_dot_net.backend.vocabulary_usage import VocabularyInUse, delete_vocabulary
 from not_dot_net.frontend.i18n import t, get_locale
+from not_dot_net.frontend.leaving import guard_dialog, guard_unsaved, something_unsaved
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.workflow_editor_options import display_name_to_key
 from not_dot_net.frontend.theme import heading
@@ -45,7 +46,7 @@ async def render(user) -> None:
                         stored = cfg.vocabularies[view.key]
                         ui.button(t("edit"),
                                   on_click=lambda s=stored: _open_term_editor(s, refresh, user)
-                                  ).props("flat dense")
+                                  ).props("flat dense").mark(f"vocab-edit-{view.key}")
                         remove = ui.button(
                             icon="delete", on_click=lambda k=view.key, n=name: _confirm_delete(k, n, refresh, user),
                         ).props("flat dense color=negative").mark(f"vocab-delete-{view.key}")
@@ -125,7 +126,7 @@ def _open_term_editor(vocabulary: StoredVocabulary, on_done, user) -> None:
                     with ui.row().classes("items-center gap-2"):
                         ui.input(t("vocab_code"), value=term.code,
                                  on_change=lambda e, i=i: _set(working, i, "code", e.value)
-                                 ).props("outlined dense")
+                                 ).props("outlined dense").mark(f"term-code-{i}")
                         ui.input(t("vocab_term_label_en"), value=term.labels.get("en", ""),
                                  on_change=lambda e, i=i: _set_label(working, i, "en", e.value)
                                  ).props('outlined dense placeholder="optional"')
@@ -135,24 +136,29 @@ def _open_term_editor(vocabulary: StoredVocabulary, on_done, user) -> None:
                         ui.switch(t("active"), value=term.active,
                                   on_change=lambda e, i=i: _set(working, i, "active", e.value))
                         up_btn = ui.button(icon="keyboard_arrow_up",
-                                           on_click=lambda i=i: (_move(working, i, -1), render_rows())
+                                           on_click=lambda i=i: (_move(working, i, -1), changed())
                                            ).props("flat dense")
                         up_btn.tooltip(t("move_up"))
                         if i == 0:
                             up_btn.props("disable")
                         down_btn = ui.button(icon="keyboard_arrow_down",
-                                             on_click=lambda i=i: (_move(working, i, +1), render_rows())
+                                             on_click=lambda i=i: (_move(working, i, +1), changed())
                                              ).props("flat dense")
                         down_btn.tooltip(t("move_down"))
                         if i == last:
                             down_btn.props("disable")
                         ui.button(icon="delete",
-                                  on_click=lambda i=i: (_del(working, i), render_rows())
+                                  on_click=lambda i=i: (_del(working, i), changed())
                                   ).props("flat dense color=negative").tooltip(t("delete"))
+
+        def changed():
+            something_unsaved("vocabulary")
+            render_rows()
+            guard_unsaved([e for e in rows.descendants() if hasattr(e, "on_value_change")], "vocabulary")
 
         def add_row():
             working.terms.append(VocabularyTerm(code="", labels={}))
-            render_rows()
+            changed()
 
         async def save():
             working.allow_custom = allow.value
@@ -164,11 +170,12 @@ def _open_term_editor(vocabulary: StoredVocabulary, on_done, user) -> None:
             dlg.close()
             await on_done()
 
-        ui.button(t("vocab_add_term"), icon="add", on_click=add_row).props("flat")
+        ui.button(t("vocab_add_term"), icon="add", on_click=add_row).props("flat").mark("term-add")
         render_rows()
         with ui.row():
             ui.button(t("save"), on_click=save).props("color=primary")
             ui.button(t("cancel"), on_click=dlg.close).props("flat")
+    guard_dialog(dlg, "vocabulary")
     dlg.open()
 
 

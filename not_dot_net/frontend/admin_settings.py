@@ -26,7 +26,7 @@ from not_dot_net.frontend.admin_ldap import render_ldap_sync, render_ldap_test
 from not_dot_net.frontend.admin_mail import render_mail_outbox, render_mail_test
 from not_dot_net.frontend.admin_roles import render as render_roles
 from not_dot_net.frontend.i18n import TRANSLATIONS, get_locale, labelled, t
-from not_dot_net.frontend.leaving import guard_unsaved, nothing_unsaved
+from not_dot_net.frontend.leaving import UnsavedChanges
 from not_dot_net.frontend.setting_texts import SETTING_TEXTS
 from not_dot_net.frontend.settings_menu import SUPERUSER, SettingsSection, render_settings_menu
 from not_dot_net.frontend.admin_services import render_services_editor
@@ -242,7 +242,7 @@ async def _render_form(prefix, cfg_section, current, user):
                 secret_notes[field_name] = ui.label().classes("text-xs text-weight-medium")
             ui.element("div").classes("h-4")
 
-    guard_unsaved(inputs.values(), form=prefix)
+    unsaved = UnsavedChanges(inputs.values(), form=prefix)
 
     def note_secrets(config) -> None:
         for field_name, note in secret_notes.items():
@@ -254,7 +254,7 @@ async def _render_form(prefix, cfg_section, current, user):
         for field_name, field_info in schema.model_fields.items():
             inputs[field_name].value = _shown(field_info, getattr(config, field_name))
         note_secrets(config)
-        nothing_unsaved(prefix)
+        unsaved.saved()
 
     async def on_screen():
         stored = await cfg_section.get()
@@ -291,6 +291,7 @@ async def _render_form(prefix, cfg_section, current, user):
     with ui.row():
         ui.button(t("save"), on_click=save).props("color=primary").mark("form-save")
         ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8").mark("settings-reset")
+        unsaved.draw_note()
     return on_screen
 
 
@@ -298,7 +299,7 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
     """YAML code editor for complex config sections."""
     yaml_str = safe_dump(current.model_dump(), default_flow_style=False, allow_unicode=True)
     editor = ui.codemirror(yaml_str, language="yaml").classes("w-full").style("min-height: 300px")
-    guard_unsaved([editor], form=prefix)
+    unsaved = UnsavedChanges([editor], form=prefix)
 
     async def save():
         if not await _may_manage_settings(user, prefix):
@@ -308,7 +309,7 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
             new_config = cfg_section.schema.model_validate(data)
             await cfg_section.set(new_config)
             await log_audit("settings", "update", actor_id=user.id, actor_email=user.email, detail=f"section={prefix}")
-            nothing_unsaved(prefix)
+            unsaved.saved()
             ui.notify(t("settings_saved"), color="positive")
         except Exception as e:
             notify_error(e)
@@ -319,7 +320,7 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
         await cfg_section.reset()
         default = cfg_section.schema()
         editor.value = safe_dump(default.model_dump(), default_flow_style=False, allow_unicode=True)
-        nothing_unsaved(prefix)
+        unsaved.saved()
         await log_audit("settings", "reset", actor_id=user.id, actor_email=user.email, detail=f"section={prefix}")
         ui.notify(t("settings_reset"), color="info")
 
@@ -330,6 +331,7 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
     with ui.row():
         ui.button(t("save"), on_click=save).props("color=primary").mark("yaml-save")
         ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8").mark("settings-reset")
+        unsaved.draw_note()
 
 
 async def _may_manage_settings(user, prefix: str) -> bool:

@@ -8,6 +8,7 @@ from not_dot_net.backend.permissions import check_settings_access
 from not_dot_net.config import ServiceEntry, services_config
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.leaving import guard_dialog
 from not_dot_net.frontend.widgets import chip_list_editor, confirm_dialog
 
 # Form order: what every service needs first, then the optional extras.
@@ -57,6 +58,7 @@ async def render_services_editor(user) -> None:
             with ui.row().classes("w-full justify-end"):
                 ui.button(t("cancel"), on_click=dialog.close).props("flat")
                 ui.button(t("save"), on_click=submit).props("color=primary").mark("service-save")
+        guard_dialog(dialog, "service")
         dialog.open()
 
     @ui.refreshable

@@ -11,6 +11,7 @@ from not_dot_net.backend.permissions import check_permission
 from not_dot_net.backend.vocabularies import list_vocabularies
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.leaving import guard_dialog
 from not_dot_net.frontend.workflow_editor_options import display_name_to_key
 from not_dot_net.frontend.theme import heading
 
@@ -36,7 +37,7 @@ async def render(user) -> None:
                     ui.badge(defn.type).props("color=grey-8")
                     ui.button(t("edit"),
                               on_click=lambda d=defn: _open_editor(d, vocab_keys, refresh, user)
-                              ).props("flat dense")
+                              ).props("flat dense").mark(f"field-edit-{key}")
                     ui.button(icon="delete",
                               on_click=lambda k=key: _confirm_delete(k, refresh, user)
                               ).props("flat dense color=negative").tooltip(t("delete"))
@@ -99,7 +100,7 @@ def _open_editor(defn: FieldDefinition, vocab_keys, on_done, user) -> None:
         heading(working.key)
         ui.input(t("field_display_name"), value=working.label,
                  on_change=lambda e: setattr(working, "label", e.value)
-                 ).props("outlined dense stack-label").classes("w-full")
+                 ).props("outlined dense stack-label").classes("w-full").mark("field-label")
         ui.select(_FIELD_TYPES, value=working.type, label=t("field_type"),
                   on_change=lambda e: setattr(working, "type", e.value)
                   ).props("outlined dense stack-label").classes("w-full")
@@ -125,4 +126,5 @@ def _open_editor(defn: FieldDefinition, vocab_keys, on_done, user) -> None:
         with ui.row():
             ui.button(t("save"), on_click=save).props("color=primary")
             ui.button(t("cancel"), on_click=dlg.close).props("flat")
+    guard_dialog(dlg, "field-definition")
     dlg.open()
