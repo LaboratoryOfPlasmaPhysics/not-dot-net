@@ -137,7 +137,8 @@ async def test_a_help_text_does_not_hide_the_date_format(user: UiUser):
 # 3. Request cards work with the keyboard
 
 
-async def test_a_request_card_opens_with_the_keyboard(user: UiUser):
+async def test_a_request_type_is_reached_with_the_keyboard(user: UiUser):
+    """A real link: Tab reaches it and Enter follows it."""
     from not_dot_net.frontend.new_request import render
     await workflows_config.set(_one_step_workflow(FieldConfig(name="target_email", type="email", label="Who")))
 
@@ -146,12 +147,8 @@ async def test_a_request_card_opens_with_the_keyboard(user: UiUser):
         await render(ADMIN)
 
     await user.open("/_keyboard")
-    opener = next(iter(user.find(marker="open-request-w").elements))
-    assert opener.props["tabindex"] == "0" and opener.props["role"] == "button"
-    assert opener.props["aria-expanded"] == "false"
-    user.find(marker="open-request-w").trigger("keydown.enter")
-    await user.should_see("Who")
-    assert opener.props["aria-expanded"] == "true"
+    tile = next(iter(user.find(marker="request-tile-w").elements))
+    assert isinstance(tile, ui.link) and tile.props["href"]
 
 
 # 4. A message survives the page change that follows it

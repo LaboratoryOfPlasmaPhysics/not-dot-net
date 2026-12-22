@@ -456,6 +456,10 @@ class WorkflowEditorDialog:
             ui.input(t("wf_label"), value=wf.label,
                      on_change=lambda e, k=wf_key: self.set_workflow_label(k, e.value)
                      ).classes("w-full").props("dense outlined stack-label").tooltip(t("wf_label_help"))
+            for field in ("description", "icon"):
+                ui.input(t(f"wf_{field}"), value=getattr(wf, field),
+                         on_change=lambda e, k=wf_key, f=field: self.set_workflow_field(k, f, (e.value or "").strip())
+                         ).classes("w-full").props("dense outlined stack-label")
 
             with ui.expansion(t("wf_section_about_other"), icon="person_search").classes("w-full"):
                 field_names = sorted({f.name for s in wf.steps

@@ -1,35 +1,38 @@
-"""New Request tab — pick a workflow type and fill the first step."""
+"""New request: a tab to choose a request type, and a page to fill its first step."""
 
 import logging
 import shutil
 import uuid
 from pathlib import Path
+from typing import Optional
+from urllib.parse import quote, urlencode
 
-from nicegui import app, ui
+from fastapi import Depends
+from nicegui import ui
 from sqlalchemy import delete as sa_delete, func, select
 
 from not_dot_net.backend.db import User, session_scope
 from not_dot_net.backend.encrypted_storage import delete_encrypted_by_id, unlink_encrypted_blob
 from not_dot_net.backend.field_definitions import resolve_step_fields
 from not_dot_net.backend.permissions import has_permissions
-from not_dot_net.backend.workflow_models import WorkflowEvent, WorkflowFile, WorkflowRequest
+from not_dot_net.backend.users import current_active_user_optional
+from not_dot_net.backend.workflow_engine import get_current_step_config
+from not_dot_net.backend.workflow_models import RequestStatus, WorkflowEvent, WorkflowFile, WorkflowRequest
 from not_dot_net.backend.workflow_config import workflows_config
-from not_dot_net.backend.book_for import booking_choice_for
-from not_dot_net.backend.workflow_service import create_request, submit_step
-from not_dot_net.frontend.bookings import open_booking_for
+from not_dot_net.backend.workflow_service import create_request, get_request_by_id, submit_step
 from not_dot_net.backend.workflow_uploads import (
     UPLOAD_ROOT,
     persist_workflow_upload,
     upload_size_error,
     validate_upload,
 )
-from not_dot_net.config import WorkflowStepConfig
-from not_dot_net.frontend.i18n import get_locale, t
-from not_dot_net.frontend.workflow_step import render_step_form
+from not_dot_net.config import WorkflowConfig, WorkflowStepConfig, step_display
+from not_dot_net.frontend.error_page import error_message
+from not_dot_net.frontend.i18n import apply_client_locale, get_locale, t
+from not_dot_net.frontend.workflow_step import render_step_form, render_step_progress
 from not_dot_net.frontend.errors import notify_error
-from not_dot_net.frontend.leaving import nothing_unsaved
-from not_dot_net.frontend.theme import heading
-from not_dot_net.frontend.widgets import activatable
+from not_dot_net.frontend.leaving import leave_to
+from not_dot_net.frontend.theme import PAGE_TIMEOUT_S, heading, set_page_title
 
 _CLONE_DATE_FIELDS = {"departure_date", "return_date", "start_date", "end_date"}
 
@@ -142,128 +145,142 @@ async def _create_and_submit_request(
         raise
 
 
+def new_request_url(key: str, *, copy: uuid.UUID | None = None) -> str:
+    return f"/workflow/new/{quote(key, safe='')}" + (f"?copy={copy}" if copy else "")
+
+
 async def render(user: User):
-    """Render the new request tab content."""
+    """The New request tab: one tile per request type, each a link to its form."""
     cfg = (await workflows_config.get()).localized(get_locale())
-    max_upload_size_mb = cfg.max_upload_size_mb
-    clone = app.storage.user.pop("clone_prefill", None)
-    container = ui.column().classes("w-full")
+    ui.button(
+        t("back_to_dashboard"), icon="arrow_back",
+        on_click=lambda: ui.navigate.to("/?tab=dashboard"),
+    ).props("flat dense no-caps")
+    heading(t("select_workflow"), "text-h6 mb-4")
+    if not await has_permissions(user, "create_workflows"):
+        return
+    with ui.element("div").classes("w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"):
+        for key, wf in cfg.workflows.items():
+            if wf.steps:
+                _render_tile(key, wf)
 
-    can_create = await has_permissions(user, "create_workflows")
 
-    with container:
+def _render_tile(key: str, wf: WorkflowConfig) -> None:
+    with ui.link(target=new_request_url(key)).classes("block").style(
+        "text-decoration: none; color: inherit"
+    ).mark(f"request-tile-{key}"):
+        with ui.card().classes("w-full h-full hover:shadow-lg"):
+            with ui.row().classes("items-center no-wrap gap-4"):
+                ui.icon(wf.icon or "description", size="md", color="primary")
+                with ui.column().classes("gap-1"):
+                    ui.label(wf.label).classes("text-subtitle1 font-bold")
+                    if wf.description:
+                        ui.label(wf.description).classes("text-sm text-grey-8")
+
+
+def setup() -> None:
+    @ui.page("/workflow/new/{key}", response_timeout=PAGE_TIMEOUT_S)
+    async def new_request_page(
+        key: str,
+        copy: str = "",
+        user: Optional[User] = Depends(current_active_user_optional),
+    ):
+        apply_client_locale()
+        if user is None:
+            ui.navigate.to("/login?" + urlencode({"redirect_to": new_request_url(key, copy=copy or None)}))
+            return
+        if not await has_permissions(user, "create_workflows"):
+            error_message(t("permission_denied"))
+            return
+        cfg = (await workflows_config.get()).localized(get_locale())
+        wf = cfg.workflows.get(key)
+        if wf is None or not wf.steps:
+            error_message(t("page_not_found"))
+            return
+        _form_header()
+        set_page_title(wf.label)
+        with ui.column().classes("w-full max-w-3xl mx-auto"):
+            await render_form(user, key, wf, cfg.max_upload_size_mb, await _copied_data(user, key, copy))
+
+
+def _form_header() -> None:
+    from not_dot_net.frontend.shell import language_toggle  # the shell imports this module
+    with ui.header().classes("row items-center justify-between no-wrap px-4").style("background-color: #0F52AC"):
         ui.button(
-            t("back_to_dashboard"), icon="arrow_back",
-            on_click=lambda: ui.navigate.to("/?tab=dashboard"),
-        ).props("flat dense no-caps")
-        heading(t("select_workflow"), "text-h6 mb-4")
+            t("all_request_types"), icon="arrow_back",
+            on_click=lambda: ui.navigate.to("/?tab=new_request"),
+        ).props("flat dense no-caps color=white")
+        language_toggle()
 
-        for wf_key, wf_config in cfg.workflows.items():
-            if not can_create:
-                continue
-            if not wf_config.steps:
-                continue
 
-            with ui.card().classes("w-full"):
-                with ui.row().classes("w-full items-center justify-between cursor-pointer") as opener:
-                    ui.label(wf_config.label).classes("font-bold")
-                    ui.icon("expand_more", size="sm").classes("text-grey-8")
-                opener.mark(f"open-request-{wf_key}").props("aria-expanded=false")
+async def _copied_data(user: User, key: str, copy: str) -> dict:
+    """The answers of a request being duplicated; only its creator may, and dates are asked again."""
+    try:
+        req = await get_request_by_id(uuid.UUID(copy))
+    except ValueError:
+        return {}
+    if req is None or req.type != key or str(req.created_by) != str(user.id):
+        return {}
+    return {k: v for k, v in req.data.items() if k not in _CLONE_DATE_FIELDS}
 
-                form_container = ui.column().classes("w-full mt-2")
-                form_container.set_visibility(False)
 
-                first_step = wf_config.steps[0]
+async def render_form(user: User, key: str, wf: WorkflowConfig, max_upload_size_mb: int, prefill: dict) -> None:
+    """The first step of `wf`; sending it opens the new request."""
+    step = wf.steps[0]
+    heading(wf.label, "text-h5 text-weight-light", level=1)
+    if wf.description:
+        ui.label(wf.description).classes("text-grey-8")
+    if len(wf.steps) > 1:
+        render_step_progress(step.key, "in_progress", wf.steps)
 
-                def show_form(shown: bool, fc=form_container, opener=opener) -> None:
-                    fc.set_visibility(shown)
-                    opener.props(f"aria-expanded={'true' if shown else 'false'}")
+    staged_uploads: dict[str, StagedUpload] = {}
+    uploaded_files: dict[str, str] = {}
 
-                async def handle_submit(data, key=wf_key, fc=form_container, step=first_step, staged_uploads=None,
-                                        show_form=show_form):
-                    try:
-                        req = await _create_and_submit_request(user, key, step, data, staged_uploads)
-                    except ValueError as e:
-                        notify_error(e)
-                        return
-                    except Exception:
-                        logger.exception("Failed to create workflow request %s", key)
-                        ui.notify(t("request_creation_failed"), color="negative")
-                        return
-                    nothing_unsaved()
-                    ui.notify(t("request_created"), color="positive")
-                    fc.clear()  # next open starts a fresh form
-                    choice = await booking_choice_for(req)
-                    if choice is None:
-                        show_form(False)
-                        return
-                    with fc:
-                        ui.button(
-                            t("book_computer"), icon="computer",
-                            on_click=lambda c=choice: open_booking_for(c),
-                        ).props("color=primary")
+    async def stage_upload(field_name, event):
+        """Kept in memory: there is no request to attach the file to yet."""
+        upload = event.file
+        if error := upload_size_error(upload.size(), max_upload_size_mb):
+            ui.notify(error, color="negative")
+            return
+        content = await upload.read()
+        filename = Path(upload.name).name
+        content_type = upload.content_type or "application/octet-stream"
+        if error := validate_upload(content, filename, content_type, max_upload_size_mb):
+            ui.notify(error, color="negative")
+            return
+        staged_uploads[field_name] = (content, filename, content_type)
+        uploaded_files[field_name] = filename
+        ui.notify(t("uploaded").format(filename=filename), color="positive")
 
-                async def _open_form(fc=form_container, step=first_step, key=wf_key,
-                                     wf=wf_config, prefill_data=None, submit_fn=handle_submit,
-                                     show_form=show_form):
-                    fc.clear()
-                    show_form(True)
-                    with fc:
-                        prefill = dict(prefill_data or {})
-                        staged_uploads: dict[str, StagedUpload] = {}
-                        uploaded_files: dict[str, str] = {}
+    async def send(data):
+        try:
+            req = await _create_and_submit_request(
+                user, key, step, await _linked_to_known_person(wf, data), staged_uploads)
+        except ValueError as e:
+            notify_error(e)
+            return
+        except Exception:
+            logger.exception("Failed to create workflow request %s", key)
+            ui.notify(t("request_creation_failed"), color="negative")
+            return
+        leave_to(f"/workflow/request/{req.id}", _created_message(wf, req))
 
-                        tenure_hook = wf.tenure
-                        email_field_name = wf.target_email_field
+    await render_step_form(
+        step, prefill, on_submit=send, files=uploaded_files,
+        on_file_upload=stage_upload, max_upload_size_mb=max_upload_size_mb,
+    )
 
-                        async def handle_file_upload(field_name, event):
-                            upload = event.file
-                            if error := upload_size_error(upload.size(), max_upload_size_mb):
-                                ui.notify(error, color="negative")
-                                return
-                            content = await upload.read()
-                            filename = Path(upload.name).name
-                            content_type = upload.content_type or "application/octet-stream"
-                            error = validate_upload(content, filename, content_type, max_upload_size_mb)
-                            if error:
-                                ui.notify(error, color="negative")
-                                return
-                            staged_uploads[field_name] = (content, filename, content_type)
-                            uploaded_files[field_name] = filename
-                            ui.notify(t("uploaded").format(filename=filename), color="positive")
 
-                        async def submit_linking_returning(
-                            data, _submit=submit_fn, hook=tenure_hook, fname=email_field_name,
-                        ):
-                            merged = dict(data)
-                            # A known email is a returning person: their history continues.
-                            if hook is not None and fname:
-                                if returning := await _account_id_by_email(data.get(fname)):
-                                    merged[hook.returning_user_field] = returning
-                            await _submit(merged, staged_uploads=staged_uploads)
+async def _linked_to_known_person(wf: WorkflowConfig, data: dict) -> dict:
+    """A known email is a returning person: their history continues."""
+    if wf.tenure is None or not wf.target_email_field:
+        return data
+    returning = await _account_id_by_email(data.get(wf.target_email_field))
+    return {**data, wf.tenure.returning_user_field: returning} if returning else data
 
-                        await render_step_form(
-                            step,
-                            prefill,
-                            on_submit=submit_linking_returning,
-                            files=uploaded_files,
-                            on_file_upload=handle_file_upload,
-                            max_upload_size_mb=max_upload_size_mb,
-                        )
 
-                async def toggle_form(fc=form_container, step=first_step, key=wf_key, open_fn=_open_form,
-                                      show_form=show_form):
-                    # Collapse only hides: re-rendering would wipe what was typed.
-                    if fc.visible:
-                        show_form(False)
-                    elif fc.default_slot.children:
-                        show_form(True)
-                    else:
-                        await open_fn(fc, step, key)
-
-                activatable(opener, toggle_form)
-
-                if clone and clone.get("type") == wf_key:
-                    clone_data = {k: v for k, v in clone.get("data", {}).items() if k not in _CLONE_DATE_FIELDS}
-                    ui.timer(0, lambda fc=form_container, step=first_step, key=wf_key, cd=clone_data:
-                             _open_form(fc, step, key, prefill_data=cd), once=True)
+def _created_message(wf: WorkflowConfig, req: WorkflowRequest) -> str:
+    current = get_current_step_config(req, wf)
+    if req.status != RequestStatus.IN_PROGRESS or current is None:
+        return t("request_created")
+    return t("request_created_next", step=step_display(current))

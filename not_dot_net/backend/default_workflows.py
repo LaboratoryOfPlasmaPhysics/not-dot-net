@@ -83,6 +83,59 @@ PORTED_FORMS: dict[str, WorkflowConfig] = {
 }
 
 
+# What each request type shows on the "New request" page.
+TILES: dict[str, dict[str, str]] = {
+    "visitor": {
+        "icon": "badge",
+        "description": "Someone from another institution visiting the lab for a few days."},
+    "external_collaborator": {
+        "icon": "handshake",
+        "description": "Someone employed elsewhere who works with us over a longer period."},
+    "gas_bottle_purchase": {
+        "icon": "propane_tank",
+        "description": "Order a gas bottle for a room of the lab."},
+    "funding_project": {
+        "icon": "request_quote",
+        "description": "Tell the lab about a project you want to submit to a funding call."},
+    "vpn_access": {
+        "icon": "vpn_key",
+        "description": "Reach the lab network from outside, for you or for someone else."},
+    "onboarding": {
+        "icon": "person_add",
+        "description": "Someone joining the lab: staff, PhD student or intern."},
+    "ordre_de_mission": {
+        "icon": "flight_takeoff",
+        "description": "A work trip: conference, meeting or measurement campaign."},
+}
+
+
+def with_missing_tiles(saved: dict) -> dict:
+    """Give settings saved before `WorkflowConfig.description` existed the default
+    sentences and icons, with their translations.
+
+    Only an absent key is filled: the editor always writes it, so a sentence
+    that an admin removed stays removed.
+    """
+    workflows = saved.get("workflows")
+    if not isinstance(workflows, dict):
+        return saved
+    legacy = [key for key, wf in workflows.items()
+              if key in TILES and isinstance(wf, dict) and "description" not in wf]
+    if not legacy:
+        return saved
+    # Copies: the caller may hand out its cached raw JSON.
+    filled = {**saved, "workflows": {**workflows, **{key: {**TILES[key], **workflows[key]} for key in legacy}}}
+    if "translations" in saved:
+        sentences = {TILES[key]["description"] for key in legacy}
+        defaults = {locale: {text: shown for text, shown in words.items() if text in sentences}
+                    for locale, words in default_workflow_translations().items()}
+        filled["translations"] = {
+            **saved["translations"],
+            **{locale: {**words, **saved["translations"].get(locale, {})} for locale, words in defaults.items()},
+        }
+    return filled
+
+
 def with_missing_defaults(cfg: "WorkflowsConfig") -> tuple["WorkflowsConfig", list[str]]:
     """Add the default workflows a saved config lacks; saved workflows and translations win."""
     defaults = default_workflows()
@@ -98,6 +151,10 @@ def with_missing_defaults(cfg: "WorkflowsConfig") -> tuple["WorkflowsConfig", li
 
 
 def default_workflows() -> dict[str, WorkflowConfig]:
+    return {key: wf.model_copy(update=TILES[key]) for key, wf in _bare_workflows().items()}
+
+
+def _bare_workflows() -> dict[str, WorkflowConfig]:
     return {
         **PORTED_FORMS,
         "vpn_access": WorkflowConfig(
@@ -284,6 +341,20 @@ def default_workflow_translations() -> dict[str, dict[str, str]]:
             "External collaborator": "Collaboration extérieure",
             "Gas bottle purchase": "Achat de bouteille de gaz",
             "Funding project": "Projet de financement",
+            TILES["visitor"]["description"]:
+                "Une personne d'un autre établissement qui vient au laboratoire quelques jours.",
+            TILES["external_collaborator"]["description"]:
+                "Une personne employée ailleurs qui travaille avec nous sur une plus longue période.",
+            TILES["gas_bottle_purchase"]["description"]:
+                "Commander une bouteille de gaz pour une salle du laboratoire.",
+            TILES["funding_project"]["description"]:
+                "Signaler un projet que vous voulez déposer à un appel à financement.",
+            TILES["vpn_access"]["description"]:
+                "Accéder au réseau du laboratoire depuis l'extérieur, pour vous ou une autre personne.",
+            TILES["onboarding"]["description"]:
+                "Une personne qui rejoint le laboratoire : personnel, doctorat ou stage.",
+            TILES["ordre_de_mission"]["description"]:
+                "Un déplacement professionnel : conférence, réunion ou campagne de mesures.",
         },
         "en": {
             "Ordre de Mission": "Mission order",

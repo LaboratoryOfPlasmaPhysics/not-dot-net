@@ -5,7 +5,7 @@ import uuid
 from typing import Optional
 
 from fastapi import Depends
-from nicegui import app, ui
+from nicegui import ui
 
 from not_dot_net.backend.book_for import booking_choice_for
 from not_dot_net.backend.booking_service import MANAGE_BOOKINGS
@@ -34,6 +34,7 @@ from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.step_uploads import make_upload_handler
 from not_dot_net.frontend.widgets import confirm_dialog, show_password_once
 from not_dot_net.frontend.error_page import error_message
+from not_dot_net.frontend.new_request import new_request_url
 from not_dot_net.frontend.leaving import leave_to, nothing_unsaved, show_message_left
 from not_dot_net.frontend.theme import PAGE_TIMEOUT_S, heading, set_page_title
 from not_dot_net.frontend.workflow_step import (
@@ -274,14 +275,10 @@ def _render_header(req, wf, age_days, dash_cfg, actor_names, user, book_choice=N
                     on_click=lambda: open_booking_for(book_choice),
                 ).props("flat color=primary size=sm")
             if is_creator:
-                def handle_clone():
-                    app.storage.user["clone_prefill"] = {"type": req.type, "data": dict(req.data)}
-                    app.storage.user["active_tab"] = "new_request"
-                    ui.navigate.to("/")
-
-                ui.button(t("clone_request"), icon="content_copy", on_click=handle_clone).props(
-                    "flat color=primary size=sm"
-                )
+                ui.button(
+                    t("clone_request"), icon="content_copy",
+                    on_click=lambda: ui.navigate.to(new_request_url(req.type, copy=req.id)),
+                ).props("flat color=primary size=sm")
             if getattr(user, "is_superuser", False):
                 with ui.button(icon="more_vert").props(f'flat round size=sm aria-label="{t("more_actions")}"'):
                     with ui.menu():

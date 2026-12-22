@@ -24,9 +24,14 @@ from not_dot_net.backend.workflow_config import WorkflowsConfig, workflows_confi
 from not_dot_net.config import FieldConfig, FieldRef, WorkflowConfig, WorkflowStepConfig
 from not_dot_net.frontend.field_definitions_editor import render as render_field_definitions
 from not_dot_net.frontend.i18n import t
-from not_dot_net.frontend.new_request import render
+from not_dot_net.frontend.new_request import render_form
 from not_dot_net.frontend.workflow_editor import WorkflowEditorDialog
 from not_dot_net.frontend.workflow_step import resolve_display_values
+
+
+async def _only_form(user) -> None:
+    [(key, wf)] = (await workflows_config.get()).workflows.items()
+    await render_form(user, key, wf, 10, {})
 
 
 @pytest.fixture
@@ -55,10 +60,9 @@ async def test_referenced_field_renders_with_definition_label(user: User, superu
 
     @ui.page("/_fd_label_test")
     async def _page():
-        await render(superuser)
+        await _only_form(superuser)
 
     await user.open("/_fd_label_test")
-    user.find(marker="open-request-mission").click()
     await user.should_see("Phone number")
 
 
@@ -77,10 +81,9 @@ async def test_referenced_field_required_prevents_empty_submit(user: User, super
 
     @ui.page("/_fd_required_test")
     async def _page():
-        await render(superuser)
+        await _only_form(superuser)
 
     await user.open("/_fd_required_test")
-    user.find(marker="open-request-req_test").click()
     await user.should_see("Contact")
     # Submit without filling in — must see required-field notice
     user.find(t("submit")).click()
@@ -100,10 +103,9 @@ async def test_edit_definition_label_applies_everywhere(user: User, superuser):
 
     @ui.page("/_fd_edit_label_before")
     async def _page_before():
-        await render(superuser)
+        await _only_form(superuser)
 
     await user.open("/_fd_edit_label_before")
-    user.find(marker="open-request-job_wf").click()
     await user.should_see("Job title")
 
     # Now update the definition
@@ -111,10 +113,9 @@ async def test_edit_definition_label_applies_everywhere(user: User, superuser):
 
     @ui.page("/_fd_edit_label_after")
     async def _page_after():
-        await render(superuser)
+        await _only_form(superuser)
 
     await user.open("/_fd_edit_label_after")
-    user.find(marker="open-request-job_wf").click()
     await user.should_see("Position")
 
 

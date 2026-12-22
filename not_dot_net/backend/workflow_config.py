@@ -9,7 +9,7 @@ with function-local imports.
 from pydantic import BaseModel, Field, model_validator
 
 from not_dot_net.backend.app_config import section
-from not_dot_net.backend.default_workflows import default_workflow_translations, default_workflows
+from not_dot_net.backend.default_workflows import default_workflow_translations, default_workflows, with_missing_tiles
 from not_dot_net.config import TenureHookConfig, WorkflowConfig, step_display
 
 
@@ -34,6 +34,11 @@ class WorkflowsConfig(BaseModel):
             key: _localized_workflow(wf, lambda text: glossary.get(text, text))
             for key, wf in self.workflows.items()
         }})
+
+    @model_validator(mode="before")
+    @classmethod
+    def _backfill_legacy_tiles(cls, data):
+        return with_missing_tiles(data) if isinstance(data, dict) else data
 
     @model_validator(mode="before")
     @classmethod
@@ -68,19 +73,20 @@ workflows_config = section("workflows", WorkflowsConfig, label="Workflows")
 
 
 def config_texts(cfg: WorkflowsConfig) -> list[str]:
-    """Every name `localized` translates, once each, in config order."""
+    """Every text `localized` translates, once each, in config order."""
     names = (
         name
         for wf in cfg.workflows.values()
-        for name in (wf.label, *map(step_display, wf.steps),
+        for name in (wf.label, wf.description, *map(step_display, wf.steps),
                      *(doc for docs in wf.document_instructions.values() for doc in docs))
     )
-    return list(dict.fromkeys(names))
+    return list(dict.fromkeys(name for name in names if name))
 
 
 def _localized_workflow(wf: WorkflowConfig, translate) -> WorkflowConfig:
     return wf.model_copy(update={
         "label": translate(wf.label),
+        "description": translate(wf.description),
         "steps": [s.model_copy(update={"label": translate(step_display(s))}) for s in wf.steps],
         "document_instructions": {
             status: [translate(doc) for doc in docs] for status, docs in wf.document_instructions.items()

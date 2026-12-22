@@ -50,7 +50,7 @@ async def test_a_returning_persons_email_is_suggested_and_linked(user: User):
     from not_dot_net.backend.db import User as DbUser, session_scope
     from not_dot_net.config import FieldConfig
     from not_dot_net.frontend.i18n import t
-    from not_dot_net.frontend.new_request import render
+    from tests.test_navigation import _log_in
 
     async with session_scope() as session:
         returning = DbUser(
@@ -79,21 +79,8 @@ async def test_a_returning_persons_email_is_suggested_and_linked(user: User):
         ),
     }))
 
-    async with session_scope() as session:
-        actor = DbUser(
-            id=_uuid.uuid4(), email="staff@test.com", hashed_password="x",
-            role="", is_superuser=True, is_active=True,
-        )
-        session.add(actor)
-        await session.commit()
-        await session.refresh(actor)
-
-    @ui.page("/_nr_returning")
-    async def _page():
-        await render(actor)
-
-    await user.open("/_nr_returning")
-    user.find(marker="open-request-onboarding").click()
+    await _log_in(user, "staff@test.com", superuser=True)
+    await user.open("/workflow/new/onboarding")
     await user.should_see(t("contact_email"))
 
     email_input = user.find(t("contact_email"), kind=ui.input).elements.pop()
@@ -101,7 +88,7 @@ async def test_a_returning_persons_email_is_suggested_and_linked(user: User):
     email_input.value = "Alice.Returning@test.com"
 
     user.find(t("submit")).click()
-    await user.should_see(t("request_created"))
+    await user.should_see(t("clone_request"))  # the request's own page
 
     from not_dot_net.backend.workflow_service import list_all_requests
     reqs = await list_all_requests(actor=SYSTEM_ACTOR)
@@ -117,33 +104,3 @@ async def test_workflow_config_has_no_dead_start_role_field():
         {"label": "X", "start_role": "staff", "steps": []}
     )
     assert not hasattr(wf, "start_role")
-
-
-async def test_collapsing_the_card_keeps_typed_data(user: User, admin_user):
-    """Review 2026-10-12 U5: reopening a collapsed card re-rendered the form
-    (fc.clear()), wiping everything typed so far."""
-    import asyncio
-    from not_dot_net.config import FieldConfig
-    from not_dot_net.frontend.new_request import render
-    await workflows_config.set(WorkflowsConfig(workflows={
-        "trip": WorkflowConfig(label="Trip", steps=[
-            WorkflowStepConfig(key="s", type="form", fields=[
-                FieldConfig(name="destination", type="text", label="Destination"),
-            ]),
-        ]),
-    }))
-
-    @ui.page("/_nr_collapse")
-    async def _page():
-        await render(admin_user)
-
-    await user.open("/_nr_collapse")
-    user.find(marker="open-request-trip").click()
-    await user.should_see("Destination")
-    user.find("Destination").type("Kyoto")
-
-    user.find(marker="open-request-trip").click()  # collapse
-    await asyncio.sleep(0.05)
-    user.find(marker="open-request-trip").click()  # reopen
-    await asyncio.sleep(0.05)
-    assert next(iter(user.find("Destination").elements)).value == "Kyoto"

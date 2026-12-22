@@ -125,6 +125,8 @@ class TenureHookConfig(BaseModel):
 
 class WorkflowConfig(BaseModel):
     label: str
+    description: str = ""  # one sentence, helps to choose among the request types
+    icon: str = ""  # Material icon name
     target_email_field: str | None = None
     steps: list[WorkflowStepConfig]
     notifications: list[NotificationRuleConfig] = []

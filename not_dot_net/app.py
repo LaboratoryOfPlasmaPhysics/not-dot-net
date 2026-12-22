@@ -21,6 +21,7 @@ from not_dot_net.frontend.floorplan import floorplan_router
 from not_dot_net.frontend.shell import setup as setup_shell
 from not_dot_net.frontend.workflow_token import setup as setup_token
 from not_dot_net.frontend.workflow_detail import setup as setup_workflow_detail
+from not_dot_net.frontend.new_request import setup as setup_new_request
 from not_dot_net.frontend.setup_wizard import setup as setup_wizard
 from not_dot_net.frontend.public_page import setup as setup_public_pages, page_files_router
 from not_dot_net.frontend.change_password import setup as setup_change_password
@@ -174,6 +175,7 @@ def create_app(
     setup_shell()
     setup_token()
     setup_workflow_detail()
+    setup_new_request()
 
     if not dev_mode:
         setup_wizard()

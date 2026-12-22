@@ -59,6 +59,7 @@ The remaining HTTP surface is:
 - `POST /auth/login`, `GET /logout` (`frontend/login.py`)
 - `GET /workflow/token/{token}` (`frontend/workflow_token.py`)
 - `GET /workflow/request/{id}` (`frontend/workflow_detail.py`)
+- `GET /workflow/new/{type}` (`frontend/new_request.py`) — the form of one request type; `?copy=<request id>` prefills it, for that request's creator only
 - `GET /pages/{slug}` (`frontend/public_page.py`)
 - `GET /change-password` (`frontend/change_password.py`) — public on purpose: an expired AD password can't log in. Throttled per username; binds as the user, never as an admin
 - `GET /floorplan/image/{id}` (`frontend/floorplan.py`) — immutable, long-cached; same exposure as the guest-visible floor plan page
@@ -156,6 +157,7 @@ Shared look and behaviour (UX review 2026-12-22):
 - `frontend/theme.py` owns colours, shared CSS and titles. Never call `ui.colors()` on a page: it resets every other colour. Titles go through `heading()` / `page_heading()`, never a big `ui.label`; the shell draws each tab's title. Text greys: `text-grey-8` or darker.
 - `ui.notify` followed by `ui.navigate.to` loses the message: use `leaving.leave_to(url, message)`; the target page calls `show_message_left()`.
 - `render_step_form` arms a "leave this page?" warning on the first change; every successful save must call `leaving.nothing_unsaved()`.
+- New request is a tab of tiles (plain links) plus one page per form. A tile's sentence and icon are `WorkflowConfig.description` / `icon`; defaults live in `default_workflows.TILES` and also fill settings saved before the fields existed.
 - "Label: value" goes through `i18n.labelled()` (French spaces its colon).
 - The address follows the tab (`_Navigation._put_in_address`), and Back/Forward come back as `HISTORY_EVENT`.
 - Emails, phones and dates are checked by the form *and* by `submit_step` (`_refuse_unreadable_values`).
