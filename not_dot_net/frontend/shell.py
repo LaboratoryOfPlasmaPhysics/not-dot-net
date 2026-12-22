@@ -86,7 +86,7 @@ DESTINATIONS = [
                 permission="manage_settings", place="admin", refresh_on_show=False),
     Destination("audit", "audit_log", "policy", lambda u, q: render_audit(),
                 permission="view_audit_log", place="admin"),
-    Destination("settings", "settings", "settings", lambda u, q: render_settings(u),
+    Destination("settings", "settings", "settings", lambda u, q: render_settings(u, q.get("section")),
                 permission="manage_settings", place="admin", refresh_on_show=False),
 ]
 
@@ -129,6 +129,7 @@ def setup():
         tab: Optional[str] = None,
         person: Optional[str] = None,
         page: Optional[str] = None,
+        section: Optional[str] = None,
     ):
         logged_in = user is not None
         effective_user = user or GuestUser()
@@ -143,7 +144,7 @@ def setup():
         nav = _Navigation(allowed, initial)
         _header(nav, effective_user, logged_in)
         _drawer(nav)
-        await _panels(nav, effective_user, {"person": person, "page": page}, initial)
+        await _panels(nav, effective_user, {"person": person, "page": page, "section": section}, initial)
         nav.follow_history()
         show_message_left()
         if logged_in:

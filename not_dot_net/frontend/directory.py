@@ -30,7 +30,10 @@ from not_dot_net.backend.permissions import (
     MANAGE_ROLES, check_permission, has_permissions, is_superuser_now, permission,
 )
 from not_dot_net.backend.ad_account_config import ad_account_config
-from not_dot_net.backend.auth.ldap import AD_ATTR_MAP, LdapModifyError, ldap_config, ldap_reset_password
+from not_dot_net.backend.auth.ldap import (
+    AD_ATTR_MAP, LdapModifyError, ldap_config, ldap_reset_password, modify_payload, split_values,
+)
+from not_dot_net.backend.text import plain
 from not_dot_net.backend.workflow_ad_account import generate_initial_password
 from not_dot_net.frontend.ad_credentials import prompt_ad_credentials
 from not_dot_net.config import files_config
@@ -38,7 +41,7 @@ from not_dot_net.frontend.theme import heading
 
 MANAGE_USERS = permission("manage_users", "Manage users", "Edit/delete users in directory")
 
-SELF_EDITABLE_FIELDS = frozenset({"phone", "office", "company", "description", "webpage"})
+SELF_EDITABLE_FIELDS = frozenset({"phone", "other_phones", "office", "company", "description", "webpage"})
 
 
 def parse_optional_date(value: str | None) -> date | None:
@@ -275,7 +278,7 @@ def render(current_user: User, focus_id: str | None = None):
         await state["toggles"][target.id]()
 
     def filter_cards():
-        query = (search.value or "").strip().lower()
+        query = plain(search.value or "").strip()
         shown = 0
         for child in card_container.default_slot.children:
             if hasattr(child, "_person_search_text"):
@@ -313,21 +316,26 @@ def _dial_href(phone: str) -> str:
     return "tel:" + re.sub(r"[^\d+]", "", phone)
 
 
+def _phones(person: User) -> list[str]:
+    return [*([person.phone] if person.phone else []), *split_values(person.other_phones)]
+
+
 def _phone_link(phone: str):
     return ui.link(phone, _dial_href(phone)).classes("ndn-tap")
 
 
 def _person_card(person: User, current_user: User, state: dict, photo_size: int | None = None):
     display_name = person.full_name or person.email
-    search_text = " ".join(
-        s.lower() for s in [
+    phones = _phones(person)
+    search_text = plain(" ".join(
+        [
             person.full_name or "", person.email,
             person.team or "", person.office or "",
             person.title or "", person.employment_status or "",
             person.company or "",
-            person.phone or "", _dial_href(person.phone or ""),
+            *phones, *map(_dial_href, phones),
         ]
-    )
+    ))
 
     with ui.card() as card:
         card._person_search_text = search_text
@@ -358,10 +366,11 @@ def _person_card(person: User, current_user: User, state: dict, photo_size: int 
                 if duration:
                     ui.label(duration).classes("text-xs text-grey-8")
 
-        if person.phone:
+        if phones:
             # Under the header, not in it: a link inside a button can't be reached by a screen reader.
-            _phone_link(person.phone).classes("text-sm -mt-3").style(
-                f"margin-left: {60 if photo_size else 74}px")
+            with ui.column().classes("gap-0 -mt-3").style(f"margin-left: {60 if photo_size else 74}px"):
+                for phone in phones:
+                    _phone_link(phone).classes("text-sm")
 
         detail_container = ui.column().classes("w-full mt-2")
         detail_container.set_visibility(False)
@@ -396,10 +405,11 @@ async def _render_detail(container, person: User, current_user: User, state: dic
 
     with container:
         ui.separator()
-        if person.phone:
-            with ui.row().classes("items-center gap-1"):
+        if phones := _phones(person):
+            with ui.row().classes("items-center gap-x-2 gap-y-0"):
                 ui.label(labelled(t('phone'))).classes("text-sm")
-                _phone_link(person.phone).classes("text-sm")
+                for phone in phones:
+                    _phone_link(phone).classes("text-sm")
         with ui.row().classes("items-center gap-1"):
             ui.label(labelled(t('email'))).classes("text-sm")
             ui.link(person.email, f"mailto:{person.email}").classes("text-sm")
@@ -768,6 +778,8 @@ async def _render_edit_form(container, person: User, current_user: User, state: 
             fields["role"] = role_select
 
         _add_field("phone", t("phone"), person.phone or "")
+        _add_field("other_phones", t("other_phones"), person.other_phones or "")
+        fields["other_phones"].props["hint"] = t("other_phones_hint")
         _add_field("office", t("office"), person.office or "")
         _add_field("company", t("company"), person.company or "")
         _add_field("description", t("description"), person.description or "")
@@ -899,7 +911,6 @@ async def _render_edit_form(container, person: User, current_user: User, state: 
             needs_ad_write = bool(ad_changes) and person.auth_method == AuthMethod.LDAP
 
             if needs_ad_write:
-                from ldap3 import MODIFY_REPLACE
                 conn = ad_conn
                 if conn is None:
                     from not_dot_net.backend.auth.ldap import get_user_connection
@@ -907,13 +918,12 @@ async def _render_edit_form(container, person: User, current_user: User, state: 
                 if conn is None or not conn.bound:
                     _prompt_ad_credentials_then_save(person, current_user, _do_save)
                     return
-                modify_payload = {
-                    attr: [(MODIFY_REPLACE, [val] if val else [])]
-                    for attr, val in ad_changes.items()
+                payload = modify_payload({
+                    attr: val for attr, val in ad_changes.items()
                     if ad_writable is None or attr in ad_writable
-                }
-                if modify_payload:
-                    ok = await asyncio.to_thread(conn.modify, person.ldap_dn, modify_payload)
+                })
+                if payload:
+                    ok = await asyncio.to_thread(conn.modify, person.ldap_dn, payload)
                     if not ok:
                         ui.notify(
                             t("ad_write_failed", error=conn.result.get("description", "")),

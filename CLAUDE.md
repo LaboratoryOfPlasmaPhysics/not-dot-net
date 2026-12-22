@@ -84,7 +84,7 @@ Both must be initialized before dependencies are usable. `create_app()` orchestr
 
 ### Configuration & secrets
 
-- `backend/app_config.py`: `ConfigSection[T]` generic backed by an `app_setting` JSON row per prefix. Each module declares its schema (`section("ldap", LdapConfig, ...)`, etc.). Admin UI at `/` → Settings auto-renders forms from the registry.
+- `backend/app_config.py`: `ConfigSection[T]` generic backed by an `app_setting` JSON row per prefix. Each module declares its schema (`section("ldap", LdapConfig, ...)`, etc.). Admin UI at `/` → Settings auto-renders forms from the registry. Its menu is `_settings_groups()` in `admin_settings.py` (add a section by adding a row; an unplaced registry section lands under System), drawn by `settings_menu.py`; a section opens at `/?tab=settings&section=<key>`.
 - `backend/secrets.py`: `AppSecrets` lives in a 0o600 JSON file (`secrets.key` by default). Library functions raise (`FileNotFoundError`, `RuntimeError`); `app.create_app` translates failures into `SystemExit(1)`.
 - The only env var is `DATABASE_URL` (and optional `ALLOWED_ORIGINS` for Socket.IO CORS, `TRUSTED_PROXIES` for which peers may set `X-Forwarded-For`; default: private ranges, i.e. the cluster's pods). Without `DATABASE_URL` the app is in dev mode and refuses to listen on anything but loopback.
 
@@ -159,6 +159,10 @@ Shared look and behaviour (UX review 2026-12-22):
 - `render_step_form` arms a "leave this page?" warning on the first change; every successful save must call `leaving.nothing_unsaved()`.
 - New request is a tab of tiles (plain links) plus one page per form. A tile's sentence and icon are `WorkflowConfig.description` / `icon`; defaults live in `default_workflows.TILES` and also fill settings saved before the fields existed.
 - Custom pages may declare a `language`; two pages sharing a `translation_group` are versions of one page (set only through `link_translation`). Reader-facing lists go through `for_reader()`; addresses open the reader's version unless `?exact=1`. Drafts are collapsed among themselves only, so one whose translation is already published stays listed. Section names are translated by a glossary (`section_names_config`, edited from the Pages tab); one without an entry shows as typed in every language.
+- Text searches compare `backend/text.plain()` on both sides, so accents and case never matter.
+- A page with several forms (Settings) names each one: `guard_unsaved(widgets, form=key)` / `nothing_unsaved(key)`.
+- A vocabulary is deleted only through `vocabulary_usage.delete_vocabulary`, which refuses one that a form or the app reads.
+- `User.other_phones` is comma-separated here and multi-valued in AD (`otherTelephone`); AD writes go through `ldap.modify_payload()`.
 - "Label: value" goes through `i18n.labelled()` (French spaces its colon).
 - The address follows the tab (`_Navigation._put_in_address`), and Back/Forward come back as `HISTORY_EVENT`.
 - Emails, phones and dates are checked by the form *and* by `submit_step` (`_refuse_unreadable_values`).

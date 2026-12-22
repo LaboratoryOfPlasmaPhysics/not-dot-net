@@ -7,6 +7,7 @@ from not_dot_net.backend.vocabularies import (
     VocabulariesConfig, StoredVocabulary, VocabularyTerm,
     vocabularies_config, list_vocabularies,
 )
+from not_dot_net.backend.vocabulary_usage import VocabularyInUse, delete_vocabulary
 from not_dot_net.frontend.i18n import t, get_locale
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.workflow_editor_options import display_name_to_key
@@ -25,13 +26,6 @@ async def save_vocabulary(vocabulary: StoredVocabulary, *, actor) -> None:
     await vocabularies_config.set(cfg)
 
 
-async def delete_vocabulary(key: str, *, actor) -> None:
-    await check_settings_access(actor, "vocabularies")
-    cfg = await vocabularies_config.get()
-    cfg.vocabularies.pop(key, None)
-    await vocabularies_config.set(cfg)
-
-
 async def render(user) -> None:
     await check_permission(user, "manage_settings")
     container = ui.column().classes("w-full")
@@ -43,7 +37,8 @@ async def render(user) -> None:
         with container:
             for view in sorted(views, key=lambda v: v.key):
                 with ui.row().classes("w-full items-center gap-2"):
-                    ui.label(view.label.get(get_locale()) or view.key).classes("font-medium")
+                    name = view.label.get(get_locale()) or view.key
+                    ui.label(name).classes("font-medium")
                     if view.source == "builtin":
                         ui.badge(t("vocab_system")).props("color=grey-8")
                     else:
@@ -51,9 +46,10 @@ async def render(user) -> None:
                         ui.button(t("edit"),
                                   on_click=lambda s=stored: _open_term_editor(s, refresh, user)
                                   ).props("flat dense")
-                        ui.button(icon="delete",
-                                  on_click=lambda k=view.key: _confirm_delete(k, refresh, user)
-                                  ).props("flat dense color=negative")
+                        remove = ui.button(
+                            icon="delete", on_click=lambda k=view.key, n=name: _confirm_delete(k, n, refresh, user),
+                        ).props("flat dense color=negative").mark(f"vocab-delete-{view.key}")
+                        remove.props["aria-label"] = f"{t('delete')} {name}"
             ui.button(t("vocab_new"), icon="add",
                       on_click=lambda: _prompt_new_vocabulary(cfg, refresh, user)).props("flat")
 
@@ -83,10 +79,15 @@ def _prompt_new_vocabulary(cfg: VocabulariesConfig, on_done, user) -> None:
     dlg.open()
 
 
-def _confirm_delete(key: str, on_done, user) -> None:
+def _usage_text(exc: VocabularyInUse) -> str:
+    app_itself = [t("vocab_used_by_app")] if exc.by_app else []
+    return t("vocab_in_use", usages=", ".join([*exc.forms, *app_itself]))
+
+
+def _confirm_delete(key: str, name: str, on_done, user) -> None:
     dlg = ui.dialog()
     with dlg, ui.card():
-        ui.label(t("vocab_confirm_delete", key=key))
+        ui.label(t("vocab_confirm_delete", key=name))
 
         async def do():
             try:
@@ -94,11 +95,15 @@ def _confirm_delete(key: str, on_done, user) -> None:
             except PermissionError as exc:
                 notify_error(exc)
                 return
+            except VocabularyInUse as exc:
+                ui.notify(_usage_text(exc), color="negative", multi_line=True)
+                dlg.close()
+                return
             dlg.close()
             await on_done()
 
         with ui.row():
-            ui.button(t("delete"), on_click=do).props("color=negative")
+            ui.button(t("delete"), on_click=do).props("color=negative").mark("vocab-delete-confirm")
             ui.button(t("cancel"), on_click=dlg.close).props("flat")
     dlg.open()
 

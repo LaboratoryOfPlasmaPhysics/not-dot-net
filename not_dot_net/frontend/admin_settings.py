@@ -4,6 +4,7 @@ import json
 import zipfile
 import logging
 from enum import Enum
+from functools import partial
 from typing import get_args, get_origin
 
 from nicegui import ui
@@ -14,11 +15,18 @@ from not_dot_net.backend.app_config import get_registry
 from not_dot_net.backend.audit import log_audit
 from not_dot_net.backend.data_io import export_all, import_all, import_zip
 from not_dot_net.backend.personnel_import import import_personnel, parse_clean_csv_text
-from not_dot_net.backend.permissions import SUPERUSER_ONLY_SECTIONS, check_settings_access, is_superuser_now
+from not_dot_net.backend.permissions import (
+    MANAGE_ROLES, SUPERUSER_ONLY_SECTIONS, check_permission, check_settings_access, is_superuser_now,
+)
+from not_dot_net.backend.workflow_config import workflows_config
+from not_dot_net.config import services_config
 from not_dot_net.frontend.admin_email_templates import render as render_email_templates
+from not_dot_net.frontend.admin_mail import render_mail_outbox, render_mail_test
 from not_dot_net.frontend.admin_roles import render as render_roles
-from not_dot_net.frontend.i18n import format_datetime, get_locale, labelled, t
+from not_dot_net.frontend.i18n import get_locale, labelled, t
+from not_dot_net.frontend.leaving import guard_unsaved, nothing_unsaved
 from not_dot_net.frontend.setting_texts import SETTING_TEXTS
+from not_dot_net.frontend.settings_menu import SUPERUSER, SettingsSection, render_settings_menu
 from not_dot_net.frontend.admin_services import render_services_editor
 from not_dot_net.frontend.errors import notify_error, translated_message
 from not_dot_net.frontend.field_definitions_editor import render as render_field_definitions
@@ -87,84 +95,93 @@ def section_title_key(prefix: str) -> str:
     return f"settings_section_{prefix}"
 
 
-# Whoever sets the LDAP url receives every password the login form relays to AD.
+async def _render_services(user):
+    await render_services_editor(user)
+    with ui.expansion(t("services_advanced")).classes("w-full"):
+        await _render_yaml_editor("services", services_config, await services_config.get(), user)
 
 
-_SECTION_ICON = {
-    "bookings": "event_available",
-    "dashboard": "dashboard",
-    "files": "folder",
-    "ldap": "dns",
-    "mail": "outgoing_mail",
-    "org": "business",
-    "services": "apps",
-    "workflows": "account_tree",
-}
+async def _render_workflows(user):
+    from not_dot_net.frontend.workflow_editor import open_workflow_editor
+    workflows = (await workflows_config.get()).workflows
+    ui.label(t("workflow_counts", workflows=len(workflows), steps=sum(len(w.steps) for w in workflows.values()))
+             ).classes("text-sm text-grey-8")
+    ui.button(t("edit_workflows"), icon="edit", on_click=lambda: open_workflow_editor(user)).props("color=primary")
 
 
-async def render(user):
-    """Render the admin settings tab content."""
-    from not_dot_net.backend.permissions import check_permission
+async def _render_mail(user):
+    await _render_config("mail", user)
+    render_mail_test(user)
+
+
+async def _render_ldap(user):
+    await _render_config("ldap", user)
+    _render_ldap_sync(user)
+
+
+async def _render_config(prefix: str, user):
+    cfg_section = get_registry()[prefix]
+    editor = _render_yaml_editor if _is_complex(cfg_section.schema) else _render_form
+    await editor(prefix, cfg_section, await cfg_section.get(), user)
+
+
+def _config_section(prefix: str, icon: str = "settings", render=None) -> SettingsSection:
+    return SettingsSection(
+        key=prefix, title_key=section_title_key(prefix), icon=icon,
+        render=render or partial(_render_config, prefix),
+        needs=SUPERUSER if prefix in SUPERUSER_ONLY_SECTIONS else None,
+    )
+
+
+def _settings_groups() -> list[tuple[str, list[SettingsSection]]]:
+    groups = [
+        ("settings_group_lists", [
+            _config_section("workflows", "account_tree", _render_workflows),
+            SettingsSection("vocabularies", "vocabularies", "list", render_vocabularies),
+            SettingsSection("field_definitions", "field_definitions", "dynamic_form", render_field_definitions),
+            _config_section("services", "apps", _render_services),
+        ]),
+        ("settings_group_rules", [
+            _config_section("bookings", "event_available"),
+            _config_section("dashboard", "dashboard"),
+            _config_section("files", "folder"),
+        ]),
+        ("settings_group_people", [
+            SettingsSection("roles", "roles", "admin_panel_settings", render_roles, needs=MANAGE_ROLES),
+            SettingsSection("personnel_import", "personnel_import", "groups", _render_personnel_import,
+                            needs=SUPERUSER),
+        ]),
+        ("settings_group_emails", [
+            SettingsSection("mail_templates", "email_templates", "mail", render_email_templates, needs=SUPERUSER),
+            _config_section("mail", "outgoing_mail", _render_mail),
+            SettingsSection("outbox", "mail_outbox", "outbox", lambda _user: render_mail_outbox(), needs=SUPERUSER),
+        ]),
+        ("settings_group_system", [
+            _config_section("org", "business"),
+            _config_section("ldap", "dns", _render_ldap),
+            SettingsSection("import_export", "import_export", "swap_vert", _render_import_export),
+        ]),
+    ]
+    placed = {section.key for _, sections in groups for section in sections}
+    # A config section nobody placed still has to be reachable.
+    groups[-1][1].extend(_config_section(prefix) for prefix in sorted(get_registry())
+                         if prefix not in placed | _SECTIONS_WITH_OWN_EDITOR)
+    return groups
+
+
+async def render(user, section: str | None = None):
+    """The Settings tab; `section` opens on that one (`/?tab=settings&section=mail`)."""
     await check_permission(user, "manage_settings")
+    await render_settings_menu(user, _settings_groups(), section)
 
-    with ui.expansion(t("roles"), icon="admin_panel_settings").classes("w-full"):
-        await render_roles(user)
 
-    with ui.expansion(t("import_export"), icon="swap_vert").classes("w-full"):
-        _render_import_export(user)
-
-    if getattr(user, "is_superuser", False):
-        with ui.expansion(t("personnel_import"), icon="groups").classes("w-full"):
-            _render_personnel_import(user)
-
-    with ui.expansion(t("vocabularies"), icon="list").classes("w-full"):
-        await render_vocabularies(user)
-
-    with ui.expansion(t("field_definitions"), icon="dynamic_form").classes("w-full"):
-        await render_field_definitions(user)
-
-    with ui.expansion(t("email_templates"), icon="mail").classes("w-full"):
-        if await is_superuser_now(user):
-            await render_email_templates(user)
-        else:
-            ui.label(t("superuser_only_section")).classes("text-sm text-grey-8")
-
-    registry = get_registry()
-
-    for prefix, cfg_section in sorted(registry.items()):
-        if prefix in _SECTIONS_WITH_OWN_EDITOR:
-            continue
-        current = await cfg_section.get()
-        schema = cfg_section.schema
-
-        icon = _SECTION_ICON.get(prefix, "settings")
-        with ui.expansion(t(section_title_key(prefix)), icon=icon).classes("w-full"):
-            if prefix == "workflows":
-                from not_dot_net.frontend.workflow_editor import open_workflow_editor
-                wf_count = len(current.workflows)
-                step_count = sum(len(w.steps) for w in current.workflows.values())
-                ui.label(t("workflow_counts", workflows=wf_count, steps=step_count)).classes("text-sm text-grey-8 mb-2")
-                ui.button(
-                    t("edit_workflows"),
-                    icon="edit",
-                    on_click=lambda u=user: open_workflow_editor(u),
-                ).props("color=primary")
-            elif prefix in SUPERUSER_ONLY_SECTIONS and not await is_superuser_now(user):
-                ui.label(t("superuser_only_section")).classes("text-sm text-grey-8")
-            elif prefix == "services":
-                await render_services_editor(user)
-                with ui.expansion(t("services_advanced")).classes("w-full"):
-                    await _render_yaml_editor(prefix, cfg_section, current, user)
-            elif _is_complex(schema):
-                await _render_yaml_editor(prefix, cfg_section, current, user)
-            else:
-                await _render_form(prefix, cfg_section, current, user)
-
-            if prefix == "ldap":
-                _render_ldap_sync(user)
-            if prefix == "mail":
-                _render_mail_test(user)
-                await _render_mail_outbox(user)
+def _shown(field_info, value):
+    """A stored value as its widget wants it."""
+    if _is_secret_field(field_info):
+        return ""  # never sent to the browser
+    if _is_list_int(field_info.annotation) and _widget_kind(field_info) != "weekdays":
+        return [str(item) for item in value or []]
+    return value
 
 
 async def _render_form(prefix, cfg_section, current, user):
@@ -209,10 +226,18 @@ async def _render_form(prefix, cfg_section, current, user):
             ui.label(hint).classes("text-xs text-grey-8 -mt-1 mb-2")
         inputs[field_name] = widget
 
+    guard_unsaved(inputs.values(), form=prefix)
+
+    def show(config) -> None:
+        for field_name, field_info in schema.model_fields.items():
+            inputs[field_name].value = _shown(field_info, getattr(config, field_name))
+        nothing_unsaved(prefix)
+
     async def save():
         if not await _may_manage_settings(user, prefix):
             return
         try:
+            stored = await cfg_section.get()
             update = {}
             for field_name, field_info in schema.model_fields.items():
                 widget = inputs[field_name]
@@ -228,12 +253,13 @@ async def _render_form(prefix, cfg_section, current, user):
                 elif annotation == dict[str, list[str]]:
                     update[field_name] = widget.value
                 elif _is_secret_field(field_info) and not widget.value:
-                    update[field_name] = data[field_name]
+                    update[field_name] = getattr(stored, field_name)
                 else:
                     update[field_name] = widget.value
             new_config = schema.model_validate(update)
             await cfg_section.set(new_config)
             await log_audit("settings", "update", actor_id=user.id, actor_email=user.email, detail=f"section={prefix}")
+            show(new_config)
             ui.notify(t("settings_saved"), color="positive")
         except (TypeError, ValueError, ValidationError) as e:
             # TypeError: int(None) when a cleared ui.number submits None.
@@ -243,6 +269,7 @@ async def _render_form(prefix, cfg_section, current, user):
         if not await _may_manage_settings(user, prefix):
             return
         await cfg_section.reset()
+        show(await cfg_section.get())
         await log_audit("settings", "reset", actor_id=user.id, actor_email=user.email, detail=f"section={prefix}")
         ui.notify(t("settings_reset"), color="info")
 
@@ -252,13 +279,14 @@ async def _render_form(prefix, cfg_section, current, user):
     )
     with ui.row():
         ui.button(t("save"), on_click=save).props("color=primary").mark("form-save")
-        ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8")
+        ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8").mark("settings-reset")
 
 
 async def _render_yaml_editor(prefix, cfg_section, current, user):
     """YAML code editor for complex config sections."""
     yaml_str = safe_dump(current.model_dump(), default_flow_style=False, allow_unicode=True)
     editor = ui.codemirror(yaml_str, language="yaml").classes("w-full").style("min-height: 300px")
+    guard_unsaved([editor], form=prefix)
 
     async def save():
         if not await _may_manage_settings(user, prefix):
@@ -268,6 +296,7 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
             new_config = cfg_section.schema.model_validate(data)
             await cfg_section.set(new_config)
             await log_audit("settings", "update", actor_id=user.id, actor_email=user.email, detail=f"section={prefix}")
+            nothing_unsaved(prefix)
             ui.notify(t("settings_saved"), color="positive")
         except Exception as e:
             notify_error(e)
@@ -278,6 +307,7 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
         await cfg_section.reset()
         default = cfg_section.schema()
         editor.value = safe_dump(default.model_dump(), default_flow_style=False, allow_unicode=True)
+        nothing_unsaved(prefix)
         await log_audit("settings", "reset", actor_id=user.id, actor_email=user.email, detail=f"section={prefix}")
         ui.notify(t("settings_reset"), color="info")
 
@@ -287,7 +317,7 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
     )
     with ui.row():
         ui.button(t("save"), on_click=save).props("color=primary").mark("yaml-save")
-        ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8")
+        ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8").mark("settings-reset")
 
 
 async def _may_manage_settings(user, prefix: str) -> bool:
@@ -489,100 +519,3 @@ def _render_ldap_sync(user):
         dialog.open()
 
     ui.button(t("sync_ad_users"), icon="sync", on_click=open_sync_dialog).props("color=primary")
-
-
-def _render_mail_test(user):
-    """Synchronous SMTP test: bypasses dev_mode and the outbox queue so
-    the admin gets immediate success/failure feedback for the current
-    SMTP config."""
-    with ui.row().classes("w-full items-center gap-2 mt-4"):
-        recipient = ui.input(
-            t("mail_test_recipient"),
-            value=getattr(user, "email", "") or "",
-        ).props("dense outlined stack-label").classes("grow")
-
-        async def _send():
-            from not_dot_net.backend.mail_outbox import send_test_mail
-            target = (recipient.value or "").strip()
-            if not target:
-                ui.notify(t("recipient_required"), color="negative")
-                return
-            try:
-                await send_test_mail(target)
-            except Exception as exc:
-                ui.notify(labelled(t('mail_test_failed'), exc), color="negative", multi_line=True)
-                return
-            ui.notify(t("mail_test_success"), color="positive")
-
-        ui.button(t("mail_test_send"), icon="send", on_click=_send).props("color=primary")
-
-
-async def _render_mail_outbox(user):
-    """Read-only outbox table: pending + failed mails."""
-    from sqlalchemy import select
-    from not_dot_net.backend.db import session_scope
-    from not_dot_net.backend.mail_outbox import MailOutbox
-
-    ui.label(t("mail_outbox")).classes("text-subtitle1 mt-4")
-
-    async def _load_rows(state: str) -> list[dict]:
-        async with session_scope() as session:
-            stmt = select(MailOutbox).limit(100)
-            if state == "pending":
-                stmt = stmt.where(
-                    MailOutbox.sent_at.is_(None),
-                    MailOutbox.failed_at.is_(None),
-                ).order_by(MailOutbox.created_at)
-            else:
-                stmt = stmt.where(MailOutbox.failed_at.is_not(None)).order_by(
-                    MailOutbox.failed_at.desc()
-                )
-            rows = (await session.execute(stmt)).scalars().all()
-        return [
-            {
-                "id": str(r.id),
-                "to": r.to_address,
-                "subject": r.subject[:100],
-                "attempts": r.attempts,
-                "next_attempt_at": format_datetime(r.next_attempt_at),
-                "failed_at": format_datetime(r.failed_at),
-                "last_error": (r.last_error or "")[:200],
-            }
-            for r in rows
-        ]
-
-    table_container = ui.column().classes("w-full")
-    pending_columns = [
-        {"name": "to", "label": t("mail_outbox_recipient"), "field": "to", "align": "left"},
-        {"name": "subject", "label": t("mail_outbox_subject"), "field": "subject", "align": "left"},
-        {"name": "attempts", "label": t("mail_outbox_attempts"), "field": "attempts", "align": "center"},
-        {"name": "next_attempt_at", "label": t("mail_outbox_next_attempt"), "field": "next_attempt_at", "align": "left"},
-        {"name": "last_error", "label": t("mail_outbox_last_error"), "field": "last_error", "align": "left"},
-    ]
-    failed_columns = [
-        {"name": "to", "label": t("mail_outbox_recipient"), "field": "to", "align": "left"},
-        {"name": "subject", "label": t("mail_outbox_subject"), "field": "subject", "align": "left"},
-        {"name": "attempts", "label": t("mail_outbox_attempts"), "field": "attempts", "align": "center"},
-        {"name": "failed_at", "label": t("mail_outbox_failed_at"), "field": "failed_at", "align": "left"},
-        {"name": "last_error", "label": t("mail_outbox_last_error"), "field": "last_error", "align": "left"},
-    ]
-
-    async def render_tab(state: str):
-        table_container.clear()
-        rows = await _load_rows(state)
-        with table_container:
-            if not rows:
-                ui.label(t("mail_outbox_empty")).classes("text-grey-8")
-                return
-            cols = pending_columns if state == "pending" else failed_columns
-            ui.table(columns=cols, rows=rows, row_key="id").props("flat bordered dense").classes("w-full")
-
-    with ui.tabs() as tabs:
-        ui.tab("pending", label=t("mail_outbox_pending"))
-        ui.tab("failed", label=t("mail_outbox_failed"))
-    async def _on_tab_change(e):
-        await render_tab(e.value)
-
-    tabs.on_value_change(_on_tab_change)
-    tabs.value = "pending"
-    await render_tab("pending")

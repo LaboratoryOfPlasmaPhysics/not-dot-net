@@ -24,6 +24,7 @@ async def test_settings_lists_each_section_once(user: UiUser):
 
     await user.open("/_settings_sections")
     await user.should_see("Organization")  # the config-section loop has rendered
-    labels = [e.props.get("label") for e in user.find(kind=ui.expansion).elements]
+    labels = [e.text for item in user.find(kind=ui.item).elements
+              for e in item.descendants() if isinstance(e, ui.item_label)]
     assert labels.count("Roles") == 1
     assert "AD Accounts" not in labels

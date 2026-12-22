@@ -2,7 +2,8 @@
 
 Commit `fde5bfc`, run locally with made-up people. Seen as admin and ordinary staff at 1280 px,
 and at 375 px in French. Follows `ux-review-2026-12-22.md`, whose 24 findings are fixed.
-**Status: nothing fixed yet.** "Seen" = reproduced in a browser; "code" = read only.
+**Status, 2026-12-22: S1 to S7, S10, S11 (Vocabularies only) and U1 fixed**, plus one found on the way: saving the
+mail settings twice put back the old password. Still open: S8, S9, S11 (Services), S12 to S14, U2 to U9. "Seen" = reproduced in a browser; "code" = read only.
 
 ## Settings
 

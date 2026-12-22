@@ -21,6 +21,7 @@ from not_dot_net.backend.workflow_service import (
     resolve_actor_names,
 )
 from not_dot_net.backend.roles import roles_config
+from not_dot_net.backend.text import plain
 from not_dot_net.backend.workflow_engine import (
     effective_assignee, get_current_step_config, get_step_progress, request_display_name,
 )
@@ -402,8 +403,8 @@ async def _render_requests_table(container, requests):
             if status_filter.value:
                 filtered = [r for r in filtered if r["status"] == status_filter.value]
             if search.value:
-                q = search.value.lower()
-                filtered = [r for r in filtered if q in r["target"].lower() or q in r["type"].lower()]
+                q = plain(search.value)
+                filtered = [r for r in filtered if q in plain(f"{r['target']} {r['type']}")]
             table.rows = filtered
 
         type_filter.on_value_change(lambda _: apply_filters())

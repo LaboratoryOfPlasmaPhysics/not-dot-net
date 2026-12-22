@@ -29,6 +29,8 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     )
     full_name: Mapped[str | None] = mapped_column(default=None)
     phone: Mapped[str | None] = mapped_column(default=None)
+    # Comma-separated: people on two sites have a number on each.
+    other_phones: Mapped[str | None] = mapped_column(default=None)
     office: Mapped[str | None] = mapped_column(default=None)
     team: Mapped[str | None] = mapped_column(default=None)
     title: Mapped[str | None] = mapped_column(default=None)

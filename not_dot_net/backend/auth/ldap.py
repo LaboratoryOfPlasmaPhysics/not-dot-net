@@ -27,6 +27,7 @@ AD_ATTR_MAP: dict[str, str] = {
     "email":      "mail",
     "full_name":  "displayName",
     "phone":      "telephoneNumber",
+    "other_phones": "otherTelephone",
     "office":     "physicalDeliveryOfficeName",
     "title":      "title",
     "team":       "department",
@@ -34,6 +35,9 @@ AD_ATTR_MAP: dict[str, str] = {
     "description": "description",
     "webpage":    "wWWHomePage",
 }
+
+# Several values in AD, one comma-separated text here.
+MULTI_VALUED_ATTRIBUTES = frozenset({"otherTelephone"})
 
 # Read-only AD attributes (not in AD_ATTR_MAP because users can't write them back)
 _AD_READ_ONLY = [
@@ -132,6 +136,7 @@ class LdapUserInfo:
     given_name: str | None = None
     surname: str | None = None
     phone: str | None = None
+    other_phones: str | None = None
     office: str | None = None
     title: str | None = None
     department: str | None = None
@@ -464,6 +469,20 @@ def get_ldap_connect() -> Callable[..., Connection]:
     return _ldap_connect
 
 
+def split_values(text: str | None) -> list[str]:
+    return [part.strip() for part in (text or "").split(",") if part.strip()]
+
+
+def modify_payload(changes: dict[str, str | None]) -> dict[str, list]:
+    """AD attribute -> new value (None clears it), as ldap3's `modify` wants it."""
+    def values(attr: str, value: str | None) -> list[str]:
+        if attr in MULTI_VALUED_ATTRIBUTES:
+            return split_values(value)
+        return [value] if value else []
+
+    return {attr: [(MODIFY_REPLACE, values(attr, value))] for attr, value in changes.items()}
+
+
 class LdapModifyError(Exception):
     """Raised when an AD modify fails (bind, permissions, or server error)."""
 
@@ -544,11 +563,7 @@ def ldap_check_and_modify(
         allowed = {attr: val for attr, val in changes.items() if attr in writable}
         skipped = [attr for attr in changes if attr not in writable]
         if allowed:
-            modify_payload = {
-                attr: [(MODIFY_REPLACE, [value] if value else [])]
-                for attr, value in allowed.items()
-            }
-            ok = conn.modify(dn, modify_payload)
+            ok = conn.modify(dn, modify_payload(allowed))
             if not ok:
                 raise LdapModifyError(
                     f"modify failed: {conn.result.get('description')} "
@@ -644,11 +659,7 @@ def ldap_modify_user(
         return
     conn = _ldap_bind(bind_username, bind_password, ldap_cfg, connect)
     try:
-        modify_payload = {
-            attr: [(MODIFY_REPLACE, [value] if value else [])]
-            for attr, value in changes.items()
-        }
-        ok = conn.modify(dn, modify_payload)
+        ok = conn.modify(dn, modify_payload(changes))
         if not ok:
             raise LdapModifyError(
                 f"modify failed: {conn.result.get('description')} "
@@ -664,6 +675,7 @@ _INFO_TO_USER: dict[str, str] = {
     "sam_account_name":  "ldap_username",
     "full_name":         "full_name",
     "phone":             "phone",
+    "other_phones":      "other_phones",
     "office":            "office",
     "title":             "title",
     "department":        "team",
@@ -752,6 +764,7 @@ def _entry_to_user_info(entry, fallback_email: str | None = None) -> LdapUserInf
         given_name=_attr_value(entry, "givenName"),
         surname=_attr_value(entry, "sn"),
         phone=_attr_value(entry, "telephoneNumber"),
+        other_phones=", ".join(_attr_list(entry, "otherTelephone") or []) or None,
         office=_attr_value(entry, "physicalDeliveryOfficeName"),
         title=_attr_value(entry, "title"),
         department=_attr_value(entry, "department"),

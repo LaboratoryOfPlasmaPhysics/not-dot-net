@@ -3,16 +3,17 @@
 from nicegui import ui
 
 from not_dot_net.backend.permissions import has_permissions
+from not_dot_net.backend.text import plain
 from not_dot_net.config import ServiceEntry, services_config
 from not_dot_net.frontend.i18n import get_locale, t
 from not_dot_net.frontend.theme import heading
 
 
 def filter_services(entries: list[ServiceEntry], query: str, tags: set[str]) -> list[ServiceEntry]:
-    needle = query.strip().lower()
+    needle = plain(query).strip()
     return [
         e for e in entries
-        if tags <= set(e.tags) and needle in f"{e.name} {e.description}".lower()
+        if tags <= set(e.tags) and needle in plain(f"{e.name} {e.description}")
     ]
 
 
@@ -90,7 +91,7 @@ def _render_groups(entries: list[ServiceEntry], glossary: dict[str, str]):
 def _render_nothing_configured(can_configure: bool) -> None:
     ui.label(t("services_none")).classes("text-grey-8")
     if can_configure:
-        ui.link(t("services_none_admin"), "/?tab=settings")
+        ui.link(t("services_none_admin"), "/?tab=settings&section=services")
 
 
 def render(user):

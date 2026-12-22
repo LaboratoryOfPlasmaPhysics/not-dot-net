@@ -23,6 +23,7 @@ class UserCreate(schemas.BaseUserCreate):
 class UserUpdate(schemas.BaseUserUpdate):
     full_name: str | None = None
     phone: str | None = None
+    other_phones: str | None = None
     office: str | None = None
     team: str | None = None
     title: str | None = None

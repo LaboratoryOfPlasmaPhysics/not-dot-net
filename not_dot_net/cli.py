@@ -192,6 +192,7 @@ async def _test_ldap(username: str, password: str):
     print(f"  dn: {info.dn}")
     print(f"  full_name: {info.full_name}")
     print(f"  phone: {info.phone}")
+    print(f"  other phones: {info.other_phones}")
     print(f"  office: {info.office}")
     print(f"  title: {info.title}")
     print(f"  department: {info.department}")

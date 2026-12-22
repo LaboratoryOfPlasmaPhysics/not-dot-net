@@ -198,6 +198,7 @@ class KeyedChipEditor:
     def __init__(self, value: dict[str, list[str]], *, key_label: str = "Key"):
         self._key_label = key_label
         self._rows: dict[str, dict] = {}
+        self._on_change = []
         self._container = ui.column().classes("w-full gap-2")
         with self._container:
             for k, vs in (value or {}).items():
@@ -222,6 +223,20 @@ class KeyedChipEditor:
             existing.extend(v for v in row["chip"].value if v not in existing)
         return merged
 
+    @value.setter
+    def value(self, new: dict[str, list[str]]) -> None:
+        for key in list(self._rows):
+            self.remove_key(key)
+        for key, values in new.items():
+            self.add_key(key, list(values))
+
+    def on_value_change(self, callback) -> None:
+        self._on_change.append(callback)
+
+    def _changed(self, _event=None) -> None:
+        for callback in self._on_change:
+            callback(self)
+
     def add_key(self, key: str, values: list[str] | None = None) -> None:
         with self._container:
             self._add_row(key, values or [])
@@ -231,6 +246,7 @@ class KeyedChipEditor:
         row = self._rows.pop(key, None)
         if row:
             row["container"].delete()
+            self._changed()
 
     def set_values(self, key: str, values: list[str]) -> None:
         row = self._rows.get(key)
@@ -242,6 +258,8 @@ class KeyedChipEditor:
         with row_container:
             key_input = ui.input(label=self._key_label, value=key).props("dense outlined stack-label").classes("w-40")
             chip = chip_list_editor(values)
+            key_input.on_value_change(self._changed)
+            chip.on_value_change(self._changed)
             ui.button(
                 icon="delete", on_click=lambda k=key: self.remove_key(k),
             ).props("flat dense round color=negative").tooltip(t("delete"))

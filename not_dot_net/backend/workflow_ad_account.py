@@ -9,7 +9,6 @@ import logging
 import re
 import secrets
 import string
-import unicodedata
 import uuid
 from dataclasses import dataclass
 
@@ -22,6 +21,7 @@ from not_dot_net.backend.db import AuthMethod, User, session_scope
 from not_dot_net.backend.roles import roles_config
 from not_dot_net.backend.email_templates import render_email
 from not_dot_net.backend.uid_allocator import allocate_uid
+from not_dot_net.backend.text import plain
 from not_dot_net.backend.workflow_config import workflows_config
 from not_dot_net.config import org_config
 
@@ -47,9 +47,7 @@ def _normalize_name(s: str) -> str:
     """Lowercase + accent-strip + drop non-alphanumeric."""
     if not s:
         return ""
-    decomposed = unicodedata.normalize("NFKD", s)
-    no_accent = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9]", "", no_accent.lower())
+    return re.sub(r"[^a-z0-9]", "", plain(s))
 
 
 def derive_sam_candidates(first_name: str, last_name: str, max_steps: int = 5) -> list[str]:

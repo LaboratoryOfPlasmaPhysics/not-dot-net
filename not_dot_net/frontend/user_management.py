@@ -16,6 +16,7 @@ from not_dot_net.backend.db import AuthMethod, User, session_scope
 from not_dot_net.backend.roles import roles_config
 from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.backend.vocabularies import field_options
+from not_dot_net.backend.text import plain
 from not_dot_net.frontend.i18n import format_datetime, get_locale, t
 from not_dot_net.frontend.theme import heading
 
@@ -46,8 +47,8 @@ class UserFilter:
 
     def matches(self, u: User, *, now: datetime) -> bool:
         if self.query:
-            q = self.query.lower()
-            haystack = f"{u.full_name or ''} {u.email or ''} {u.ldap_username or ''}".lower()
+            q = plain(self.query)
+            haystack = plain(f"{u.full_name or ''} {u.email or ''} {u.ldap_username or ''}")
             if q not in haystack:
                 return False
         if self.auth_method == "local" and u.auth_method != AuthMethod.LOCAL:
