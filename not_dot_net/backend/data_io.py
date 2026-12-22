@@ -20,7 +20,7 @@ from not_dot_net.backend.booking_models import Resource, ResourceStatus
 from not_dot_net.backend.db import session_scope, User
 from not_dot_net.backend.page_files import page_file_url, save_page_file
 from not_dot_net.backend.page_models import Page
-from not_dot_net.backend.page_service import _validate_slug, clean_section
+from not_dot_net.backend.page_service import PAGE_LANGUAGES, _validate_slug, clean_section
 from not_dot_net.backend.tenure_service import UserTenure
 
 
@@ -83,6 +83,8 @@ def _serialize_page(p: Page) -> dict:
         "sort_order": p.sort_order,
         "published": p.published,
         "section": p.section,
+        "language": p.language,
+        "translation_group": p.translation_group,
     }
 
 
@@ -180,6 +182,10 @@ def _is_valid_slug(slug: str) -> bool:
     return True
 
 
+def _as_page_language(value, default: str) -> str:
+    return value if value in ("", *PAGE_LANGUAGES) else default
+
+
 async def import_pages(data: list[dict], *, replace: bool = False) -> dict[str, int]:
     items, skipped = _iter_import_items(data)
     created, updated = 0, 0
@@ -200,6 +206,9 @@ async def import_pages(data: list[dict], *, replace: bool = False) -> dict[str, 
                     existing.sort_order = _as_int(item.get("sort_order", existing.sort_order), existing.sort_order)
                     existing.published = _as_bool(item.get("published", existing.published), existing.published)
                     existing.section = clean_section(_as_str(item.get("section"), existing.section))
+                    existing.language = _as_page_language(item.get("language"), existing.language)
+                    existing.translation_group = _as_str(
+                        item.get("translation_group"), existing.translation_group)[:36]
                     updated += 1
                 else:
                     skipped += 1
@@ -211,6 +220,8 @@ async def import_pages(data: list[dict], *, replace: bool = False) -> dict[str, 
                     sort_order=_as_int(item.get("sort_order", 0), 0),
                     published=_as_bool(item.get("published", False), False),
                     section=clean_section(_as_str(item.get("section"), "")),
+                    language=_as_page_language(item.get("language"), ""),
+                    translation_group=_as_str(item.get("translation_group"), "")[:36],
                 ))
                 created += 1
         await session.commit()

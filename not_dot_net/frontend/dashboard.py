@@ -76,11 +76,11 @@ def render(user: User):
 
 
 async def _render_pages_section(container):
-    from not_dot_net.backend.page_service import group_by_section, list_pages
+    from not_dot_net.backend.page_service import for_reader, group_by_section, list_pages
     from not_dot_net.frontend.page_content import section_block
 
     container.clear()
-    pages = await list_pages(published_only=True)
+    pages = for_reader(await list_pages(published_only=True), get_locale())
     with container:
         for section, members in group_by_section(pages):
             with section_block(section), ui.element("div").classes(
@@ -90,9 +90,12 @@ async def _render_pages_section(container):
 
 
 def _page_cards(pages) -> None:
+    from not_dot_net.frontend.page_content import language_tag
     for page in pages:
         with ui.card().classes("q-py-sm q-px-md"):
-            ui.link(page.title, page_in_tab_url(page.slug)).classes("text-subtitle1 font-bold")
+            with ui.row().classes("items-center gap-2"):
+                ui.link(page.title, page_in_tab_url(page.slug)).classes("text-subtitle1 font-bold")
+                language_tag(page)
             first_line = _preview_line(page.content)
             if first_line:
                 ui.label(first_line[:120]).classes("text-sm text-grey-8")

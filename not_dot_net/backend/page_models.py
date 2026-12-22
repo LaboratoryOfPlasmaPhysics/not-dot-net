@@ -19,6 +19,10 @@ class Page(MappedAsDataclass, Base, kw_only=True):
     sort_order: Mapped[int] = mapped_column(default=0)
     # One level only: pages group under a section name, "" means none.
     section: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    language: Mapped[str] = mapped_column(String(5), default="", server_default="")  # "" = not declared
+    # Pages holding the same value are versions of one page; "" means none.
+    # Not a foreign key: symmetric, and it survives an export to another server.
+    translation_group: Mapped[str] = mapped_column(String(36), default="", server_default="")
     published: Mapped[bool] = mapped_column(default=False)
     author_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("user.id", ondelete="SET NULL"), nullable=True, default=None,

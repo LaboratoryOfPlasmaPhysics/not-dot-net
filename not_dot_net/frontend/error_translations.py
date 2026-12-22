@@ -38,6 +38,8 @@ ERROR_TRANSLATIONS: dict[str, dict[str, str]] = {"fr": {
     "Invalid slug: use lowercase letters, numbers, and hyphens only":
         "Adresse invalide : uniquement des minuscules, des chiffres et des tirets",
     "Page with slug '{slug}' already exists": "Une page à l'adresse « {slug} » existe déjà",
+    "The two versions of a page must be in different languages":
+        "Les deux versions d'une page doivent être dans des langues différentes",
     "Invalid image": "Image illisible",
     "Floor plan name '{name}' already exists": "Un plan nommé « {name} » existe déjà",
     # Phone numbers

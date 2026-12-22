@@ -2,6 +2,7 @@
 
 import json
 import re
+import uuid
 from functools import partial
 from urllib.parse import quote
 
@@ -17,15 +18,19 @@ from not_dot_net.backend.page_service import (
     create_page,
     remove_page_file,
     delete_page,
+    for_reader,
     group_by_section,
+    link_translation,
     list_pages,
+    other_language,
+    translation_of,
     update_page,
 )
 from not_dot_net.backend.permissions import check_permission, has_permissions
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.i18n import get_locale, t
 from not_dot_net.frontend.errors import notify_error
-from not_dot_net.frontend.page_content import page_markdown, section_block
-from not_dot_net.frontend.public_page import visible_page
+from not_dot_net.frontend.page_content import language_tag, page_markdown, section_block
+from not_dot_net.frontend.public_page import other_version, read_in_label, reader_version, visible_page
 from not_dot_net.frontend.widgets import confirm_dialog, one_at_a_time
 from not_dot_net.frontend.theme import heading
 
@@ -66,7 +71,7 @@ def render(user: User, open_slug: str | None = None):
         await tab.draw_list()
         if pending[0]:
             slug, pending[0] = pending[0], None
-            await tab.open_slug(slug)
+            await tab.open_address(slug)
 
     ui.timer(0, refresh, once=True)
     return refresh
@@ -120,7 +125,7 @@ class _PagesTab:
             ui.label(t("page_search_empty")).classes("text-grey-8")
             return
         drafts = [p for p in pages if not p.published]
-        self._draw_sections([p for p in pages if p.published])
+        self._draw_sections(for_reader([p for p in pages if p.published], get_locale()))
         if drafts:
             # Closed by default: dozens of imported drafts must not bury the real pages.
             # A search opens it, or the hits it holds would stay hidden.
@@ -139,9 +144,11 @@ class _PagesTab:
     def _page_card(self, page) -> None:
         with ui.card().classes("w-full q-py-sm q-px-md"):
             with ui.row().classes("items-center justify-between w-full no-wrap"):
-                ui.link(page.title, page_in_tab_url(page.slug)).classes(
-                    "text-subtitle1 font-bold").mark("page-open").on(
-                    "click", partial(self.open_slug, page.slug), js_handler=_IN_PLACE_CLICK)
+                with ui.row().classes("items-center gap-2"):
+                    ui.link(page.title, page_in_tab_url(page.slug)).classes(
+                        "text-subtitle1 font-bold").mark("page-open").on(
+                        "click", partial(self.open_slug, page.slug), js_handler=_IN_PLACE_CLICK)
+                    language_tag(page)
                 if self.can_manage:
                     with ui.row().classes("gap-1 no-wrap"):
                         edit = ui.button(icon="edit", on_click=lambda p=page: self.edit(p)).props(
@@ -175,19 +182,28 @@ class _PagesTab:
             return False
 
     async def open_slug(self, slug: str) -> None:
-        self._show(await visible_page(slug, self.user))
+        await self._show(await visible_page(slug, self.user))
+
+    async def open_address(self, slug: str) -> None:
+        """A shared link leads each reader to the version in their language."""
+        await self._show(await reader_version(slug, self.user))
 
     def back(self) -> None:
         self.view_box.set_visibility(False)
         self.list_box.set_visibility(True)
 
-    def _show(self, page) -> None:
+    async def _show(self, page) -> None:
+        other = await other_version(page, self.user) if page is not None else None
         self.view_box.clear()
         with self.view_box:
             with ui.row().classes("items-center w-full gap-2"):
                 ui.button(t("back_to_pages"), icon="arrow_back", on_click=self.back).props(
                     "flat").mark("page-view-back")
                 ui.space()
+                if other is not None:
+                    ui.button(read_in_label(other.language), icon="translate",
+                              on_click=lambda: self.open_slug(other.slug)).props(
+                        f"flat no-caps color=primary lang={other.language}").mark("page-other-language")
                 if page is not None and self.can_manage:
                     ui.button(t("edit"), icon="edit", on_click=lambda: self.edit(page)).props(
                         "flat color=primary").mark("page-view-edit")
@@ -201,7 +217,7 @@ class _PagesTab:
                 if not page.published:
                     ui.label(t("page_draft_banner")).classes(
                         "w-full q-pa-sm text-weight-medium bg-orange-2 text-warning rounded-borders")
-                page_markdown(page.content)
+                page_markdown(page.content, language=page.language)
         self.list_box.set_visibility(False)
         self.view_box.set_visibility(True)
 
@@ -305,14 +321,28 @@ def _format_help() -> ui.dialog:
     return dialog
 
 
+def _possible_translations(pages, page, language: str) -> dict[str, str]:
+    """Pages that may be the version of `page` in the other language: those in
+    that language or in none declared, and not already linked to a third page."""
+    own_group = page.translation_group if page else ""
+    return {
+        str(p.id): p.title for p in pages
+        if (page is None or p.id != page.id)
+        and p.language in ("", other_language(language))
+        and p.translation_group in ("", own_group)
+    }
+
+
 async def _show_editor(user: User, page=None, on_saved=None):
     editing = page is not None
-    sections = sorted({p.section for p in await list_pages(published_only=False)} - {""}, key=str.casefold)
+    all_pages = await list_pages(published_only=False)
+    sections = sorted({p.section for p in all_pages} - {""}, key=str.casefold)
+    translation = await translation_of(page) if editing else None
     name = t("edit_named", name=page.title) if editing else t("new_page")
 
     def values() -> tuple:
         return (title_input.value, slug_input.value, section_input.value or "", order_input.value,
-                published_toggle.value, content_input.value)
+                published_toggle.value, content_input.value, language_input.value, translation_input.value)
 
     def cancel():
         if values() != initial:
@@ -340,6 +370,24 @@ async def _show_editor(user: User, page=None, on_saved=None):
                 sections, label=t("page_section"), value=(page.section or None) if editing else None,
                 with_input=True, new_value_mode="add-unique", clearable=True,
             ).props("outlined dense").classes("w-56").mark("page-section-input")
+
+            language_input = ui.select(
+                {"": t("page_language_none"), "en": "English", "fr": "Français"},
+                label=t("page_language"), value=page.language if editing else "",
+            ).props("outlined dense").classes("w-40").mark("page-language-input")
+
+            translation_input = ui.select(
+                {}, label=t("page_translation"), with_input=True, clearable=True,
+            ).props("outlined dense").classes("w-64").mark("page-translation-input")
+
+            def offer_translations(chosen=None):
+                language = language_input.value
+                translation_input.set_visibility(bool(language))
+                options = _possible_translations(all_pages, page, language) if language else {}
+                translation_input.set_options(options, value=chosen if chosen in options else None)
+
+            offer_translations(str(translation.id) if translation else None)
+            language_input.on_value_change(lambda _: offer_translations(translation_input.value))
 
             order_input = ui.number(
                 t("page_sort_order"), value=page.sort_order if editing else 0,
@@ -369,12 +417,17 @@ async def _show_editor(user: User, page=None, on_saved=None):
                     sort_order=int(order_input.value or 0),
                     published=published_toggle.value,
                     section=section_input.value or "",
+                    language=language_input.value,
                 )
+                chosen = uuid.UUID(translation_input.value) if translation_input.value else None
                 try:
                     if editing:
                         saved = await update_page(page.id, actor=user, **fields)
                     else:
                         saved = await create_page(author_id=user.id, actor=user, **fields)
+                    linked = await translation_of(saved)
+                    if chosen != (linked.id if linked else None):
+                        await link_translation(saved.id, chosen, actor=user)
                 except ValueError as e:
                     notify_error(e)
                     return

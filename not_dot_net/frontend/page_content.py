@@ -3,7 +3,7 @@ editor preview, and the section blocks the Pages tab and dashboard share."""
 
 from nicegui import ui
 
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.i18n import get_locale, t
 
 PAGE_EXTRAS = ["fenced-code-blocks", "tables", "cuddled-lists"]
 
@@ -38,9 +38,16 @@ PAGE_CSS = """
 """
 
 
-def page_markdown(content: str) -> ui.markdown:
+def page_markdown(content: str, *, language: str = "") -> ui.markdown:
     ui.add_css(PAGE_CSS)
-    return ui.markdown(content, extras=PAGE_EXTRAS).classes("page-content w-full")
+    text = ui.markdown(content, extras=PAGE_EXTRAS).classes("page-content w-full")
+    return text.props(f"lang={language}") if language else text
+
+
+def language_tag(page) -> None:
+    """Warns that a page is not in the reader's language."""
+    if page.language and page.language != get_locale():
+        ui.badge(page.language.upper(), color="grey-4", text_color="grey-9").mark("page-language")
 
 
 def section_block(name: str) -> ui.column:

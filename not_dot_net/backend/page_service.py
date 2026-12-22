@@ -3,7 +3,7 @@
 import re
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from not_dot_net.backend.db import session_scope
@@ -32,6 +32,27 @@ def clean_section(value: str) -> str:
     return value.strip()[:SECTION_MAX]
 
 
+PAGE_LANGUAGES = ("en", "fr")
+
+
+def other_language(language: str) -> str:
+    """simplify: a page has at most one other version, as the site has two
+    languages; a third one needs a choice per language in the editor."""
+    return next(lang for lang in PAGE_LANGUAGES if lang != language)
+
+
+def _validate_language(language: str) -> str:
+    if language not in ("", *PAGE_LANGUAGES):
+        raise ValueError(f"Unknown page language '{language}'")
+    return language
+
+
+def for_reader(pages: list[Page], locale: str) -> list[Page]:
+    """Hide a page when `pages` also holds its version in the reader's language."""
+    translated = {p.translation_group for p in pages if p.translation_group and p.language == locale}
+    return [p for p in pages if p.language == locale or p.translation_group not in translated]
+
+
 def group_by_section(pages: list[Page]) -> list[tuple[str, list[Page]]]:
     """Sections in name order, pages kept in their given order; pages
     without a section come last."""
@@ -46,6 +67,44 @@ async def get_page(slug: str, published_only: bool = False) -> Page | None:
             query = query.where(Page.published == True)  # noqa: E712
         result = await session.execute(query)
         return result.scalars().first()
+
+
+async def translation_of(page: Page) -> Page | None:
+    """The same page in the other language, published or not."""
+    if not page.translation_group:
+        return None
+    async with session_scope() as session:
+        return (await session.scalars(select(Page).where(
+            Page.translation_group == page.translation_group, Page.id != page.id,
+        ))).first()
+
+
+async def _unlink(session, page: Page) -> None:
+    if page.translation_group:
+        await session.execute(
+            update(Page).where(Page.translation_group == page.translation_group).values(translation_group=""))
+
+
+async def link_translation(page_id: uuid.UUID, other_id: uuid.UUID | None, actor=None) -> None:
+    """Make two pages the versions of one, or part them (`other_id` None).
+    A page without a language gets the one `page_id` is not in."""
+    await check_permission(actor, MANAGE_PAGES)
+    async with session_scope() as session:
+        page = await session.get(Page, page_id)
+        other = await session.get(Page, other_id) if other_id else None
+        if page is None or (other_id and other is None):
+            raise ValueError(f"Page {page_id if page is None else other_id} not found")
+        if other is not None:
+            if not page.language or other.id == page.id or other.language == page.language:
+                raise user_error(ValueError, "The two versions of a page must be in different languages")
+            await _unlink(session, other)
+        await _unlink(session, page)
+        if other is not None:
+            other.language = other_language(page.language)
+            page.translation_group = other.translation_group = str(uuid.uuid4())
+        await session.commit()
+    await _audit_page("link_translation", page, actor,
+                      detail=f"slug={page.slug} other={other.slug if other else ''}")
 
 
 def _validate_slug(slug: str) -> str:
@@ -77,10 +136,12 @@ async def create_page(
     sort_order: int = 0,
     published: bool = False,
     section: str = "",
+    language: str = "",
     actor=None,
 ) -> Page:
     await check_permission(actor, MANAGE_PAGES)
     slug = _validate_slug(slug)
+    language = _validate_language(language)
     existing = await get_page(slug)
     if existing is not None:
         raise user_error(ValueError, "Page with slug '{slug}' already exists", slug=slug)
@@ -94,6 +155,7 @@ async def create_page(
             sort_order=sort_order,
             published=published,
             section=clean_section(section),
+            language=language,
         )
         session.add(page)
         try:
@@ -106,7 +168,7 @@ async def create_page(
     return page
 
 
-_PAGE_MUTABLE = frozenset({"title", "slug", "content", "sort_order", "published", "section"})
+_PAGE_MUTABLE = frozenset({"title", "slug", "content", "sort_order", "published", "section", "language"})
 
 
 async def update_page(page_id: uuid.UUID, actor=None, **kwargs) -> Page:
@@ -126,6 +188,8 @@ async def update_page(page_id: uuid.UUID, actor=None, **kwargs) -> Page:
                 )
                 if existing.scalar_one_or_none() is not None:
                     raise user_error(ValueError, "Page with slug '{slug}' already exists", slug=value)
+            if key == "language" and _validate_language(value) != page.language:
+                await _unlink(session, page)  # its translation may now be in the same language
             setattr(page, key, clean_section(value) if key == "section" else value)
         if page.slug != old_slug:
             # simplify: only the page's own links follow; another page linking here keeps the old URL.
