@@ -199,3 +199,20 @@ async def test_no_service_still_treats_a_missing_actor_as_permission_to_proceed(
         for match in re.finditer(r"if actor is not None:\n\s+await check_permission", src):
             offenders.append(f"{path.name}:{src[:match.start()].count(chr(10)) + 1}")
     assert not offenders, f"opt-in authorization reintroduced: {offenders}"
+
+
+@pytest.mark.parametrize("who", ["nobody", "settings", "omitted"])
+async def test_the_directory_sync_is_superuser_only(monkeypatch, who):
+    """An open tab outlives the right: the sync creates and retires accounts."""
+    import not_dot_net.backend.auth.ldap as ldap_module
+
+    asked_ad = []
+    monkeypatch.setattr(ldap_module, "_search_all_user_entries", lambda *a: asked_ad.append(a) or [])
+    await _no_permission_role()
+    cfg = await roles_config.get()
+    cfg.roles["settings"] = RoleDefinition(label="Settings", permissions=["manage_settings"])
+    await roles_config.set(cfg)
+    actor = {} if who == "omitted" else {"actor": await _user(f"{who}@test.com", role=who)}
+    with pytest.raises(PermissionError):
+        await ldap_module.sync_all_from_ldap("admin", "pw", **actor)
+    assert asked_ad == []

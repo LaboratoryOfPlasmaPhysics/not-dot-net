@@ -7,6 +7,7 @@ provisioned a second account; users deleted from AD stayed active forever.
 import pytest
 from sqlalchemy import select
 
+from not_dot_net.backend.permissions import SYSTEM_ACTOR
 from not_dot_net.backend.auth import ldap as ldap_module
 from not_dot_net.backend.auth.ldap import LdapConfig, LdapUserInfo, ldap_config
 from not_dot_net.backend.db import AuthMethod, User, session_scope
@@ -44,7 +45,7 @@ async def test_mail_change_updates_the_same_account(ad_returns):
     await _add("jdupont@example.com", auth_method=AuthMethod.LDAP, ldap_username="jdupont")
     await ad_returns(_info("jdupont", "jeanne.martin@example.com"))
 
-    result = await ldap_module.sync_all_from_ldap("admin", "pw")
+    result = await ldap_module.sync_all_from_ldap("admin", "pw", actor=SYSTEM_ACTOR)
 
     assert (result.synced, result.provisioned) == (1, 0)
     assert set(await _users()) == {"jeanne.martin@example.com"}
@@ -57,7 +58,7 @@ async def test_account_gone_from_ad_is_deactivated(ad_returns):
     await _add("root@example.com", auth_method=AuthMethod.LDAP, ldap_username="root", is_superuser=True)
     await ad_returns(_info("alice", "alice@example.com"))
 
-    result = await ldap_module.sync_all_from_ldap("admin", "pw")
+    result = await ldap_module.sync_all_from_ldap("admin", "pw", actor=SYSTEM_ACTOR)
 
     users = await _users()
     assert result.deactivated == 1
@@ -72,7 +73,7 @@ async def test_empty_ad_result_deactivates_nobody(ad_returns):
     await _add("alice@example.com", auth_method=AuthMethod.LDAP, ldap_username="alice")
     await ad_returns()
 
-    result = await ldap_module.sync_all_from_ldap("admin", "pw")
+    result = await ldap_module.sync_all_from_ldap("admin", "pw", actor=SYSTEM_ACTOR)
 
     assert result.deactivated == 0
     assert (await _users())["alice@example.com"].is_active is True

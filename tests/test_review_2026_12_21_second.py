@@ -58,7 +58,7 @@ def ad_sync(monkeypatch):
     async def sync(*infos):
         monkeypatch.setattr(ldap, "_search_all_user_entries", lambda *a: list(infos))
         monkeypatch.setattr(ldap, "_entry_to_user_info", lambda e: e)
-        return await ldap.sync_all_from_ldap("a", "b")
+        return await ldap.sync_all_from_ldap("a", "b", actor=SYSTEM_ACTOR)
     return sync
 
 

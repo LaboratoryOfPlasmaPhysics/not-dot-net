@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from not_dot_net.backend.auth import login_throttle
 from not_dot_net.backend.app_config import section
+from not_dot_net.backend.permissions import check_settings_access
 
 logger = logging.getLogger("not_dot_net.ldap")
 
@@ -893,6 +894,8 @@ def _new_ldap_user(info: LdapUserInfo, default_role: str):
 async def sync_all_from_ldap(
     bind_username: str,
     bind_password: str,
+    *,
+    actor=None,
 ) -> SyncResult:
     """Search AD for all users and sync/provision them locally.
 
@@ -902,6 +905,7 @@ async def sync_all_from_ldap(
     from not_dot_net.backend.roles import roles_config
     from sqlalchemy import select
 
+    await check_settings_access(actor, "ldap")
     cfg = await ldap_config.get()
     # ldap3 is synchronous — keep the (potentially long) bulk search off the
     # event loop so the rest of the UI stays responsive.

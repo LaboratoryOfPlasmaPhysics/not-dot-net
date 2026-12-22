@@ -66,7 +66,11 @@ def render_ldap_sync(user):
                 error_label.set_text("")
                 result_label.set_text(t("sync_ad_running"))
                 try:
-                    result = await sync_all_from_ldap(bind_user, password_input.value)
+                    result = await sync_all_from_ldap(bind_user, password_input.value, actor=user)
+                except PermissionError as e:
+                    notify_error(e)
+                    result_label.set_text("")
+                    return
                 except LdapModifyError as e:
                     msg = str(e)
                     error_label.set_text(

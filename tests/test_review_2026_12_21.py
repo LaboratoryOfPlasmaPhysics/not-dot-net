@@ -5,6 +5,7 @@ from nicegui import ui
 from nicegui.testing import User
 from sqlalchemy import select
 
+from not_dot_net.backend.permissions import SYSTEM_ACTOR
 from not_dot_net.backend.auth import ldap as ldap_module
 from not_dot_net.backend.db import User as UserRow, session_scope
 from not_dot_net.backend.workflow_models import WorkflowRequest
@@ -20,7 +21,7 @@ async def test_sync_never_links_a_superuser_by_email(ad_returns):  # noqa: F811
     await _add("root@example.com", is_superuser=True)
     await ad_returns(_info("mallory", "root@example.com"))
 
-    result = await ldap_module.sync_all_from_ldap("admin", "pw")
+    result = await ldap_module.sync_all_from_ldap("admin", "pw", actor=SYSTEM_ACTOR)
 
     async with session_scope() as session:
         root = (await session.execute(select(UserRow).where(UserRow.email == "root@example.com"))).scalar_one()

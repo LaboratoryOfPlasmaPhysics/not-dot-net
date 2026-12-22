@@ -8,6 +8,7 @@ import uuid
 import pytest
 from sqlalchemy import inspect as sa_inspect
 
+from not_dot_net.backend.permissions import SYSTEM_ACTOR
 from not_dot_net.backend.auth import ldap as ldap_module
 from not_dot_net.backend.auth.ldap import LdapConfig, LdapUserInfo, ldap_config
 from not_dot_net.backend.db import User, session_scope
@@ -49,7 +50,7 @@ async def test_bulk_sync_uses_a_bounded_number_of_sessions(count_sessions, monke
     monkeypatch.setattr(ldap_module, "_entry_to_user_info", lambda e, **k: next(infos))
 
     count_sessions["n"] = 0
-    result = await ldap_module.sync_all_from_ldap("admin", "pw")
+    result = await ldap_module.sync_all_from_ldap("admin", "pw", actor=SYSTEM_ACTOR)
 
     assert result.provisioned == 20
     assert count_sessions["n"] <= 5, (
@@ -78,7 +79,7 @@ async def test_bulk_sync_still_provisions_and_updates():
     lm._search_all_user_entries = lambda *a, **k: entries
     lm._entry_to_user_info = lambda e, **k: next(infos)
     try:
-        result = await lm.sync_all_from_ldap("admin", "pw")
+        result = await lm.sync_all_from_ldap("admin", "pw", actor=SYSTEM_ACTOR)
     finally:
         lm._search_all_user_entries = original_search
         lm._entry_to_user_info = original_convert
@@ -116,7 +117,7 @@ async def test_bulk_sync_does_not_load_photo_bytes(monkeypatch):
     monkeypatch.setattr(ldap_module, "_existing_users_by_email", spy)
     monkeypatch.setattr(ldap_module, "_search_all_user_entries", lambda *a, **k: [])
 
-    await ldap_module.sync_all_from_ldap("admin", "pw")
+    await ldap_module.sync_all_from_ldap("admin", "pw", actor=SYSTEM_ACTOR)
 
     user = seen.get("hasphoto@example.com")
     assert user is not None
