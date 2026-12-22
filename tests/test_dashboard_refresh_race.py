@@ -28,7 +28,8 @@ async def test_concurrent_refreshes_render_once(user: UiUser):
         refreshers.append(render(viewer))
 
     await user.open("/_dash_race")
-    await user.should_see("Awaiting my action")
+    await user.should_see("My requests")
     with user.client:
         await asyncio.gather(refreshers[0](), refreshers[0]())
-    assert len(user.find("Awaiting my action").elements) == 1
+    for title in ("My requests", "Find a person"):
+        assert len(user.find(title).elements) == 1

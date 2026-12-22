@@ -16,13 +16,18 @@ from not_dot_net.frontend.dashboard import _age_badge, _status_badge, _waiting_f
 async def test_todo_list_comes_before_the_pages(user: UiUser):
     """D1: the director must not scroll past the welcome pages every morning."""
     from not_dot_net.backend.page_service import create_page
+    from not_dot_net.backend.workflow_service import create_request, submit_step
 
     await create_page(title="Welcome", slug="welcome-d1", content="Hello", author_id=None, published=True, actor=SYSTEM_ACTOR)
     async with session_scope() as session:
-        viewer = User(email="dash-order@test.com", hashed_password="x", is_active=True)
+        viewer = User(email="dash-order@test.com", hashed_password="x", is_active=True, is_superuser=True)
         session.add(viewer)
         await session.commit()
         await session.refresh(viewer)
+    req = await create_request(
+        workflow_type="vpn_access", created_by=viewer.id, actor=SYSTEM_ACTOR,
+        data={"target_name": "Waiting Person", "target_email": "w@test.com"})
+    await submit_step(req.id, viewer.id, "submit", data={}, actor_user=viewer)
 
     @ui.page("/_dash_order")
     def page():

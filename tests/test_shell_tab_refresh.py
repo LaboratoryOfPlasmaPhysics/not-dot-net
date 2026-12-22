@@ -104,7 +104,8 @@ async def test_dashboard_refreshes_when_actionable_count_changes(user: User) -> 
 
     await _login(user, email="director-badge@not-dot-net.dev", role="director")
     await user.open("/")
-    await user.should_see(t("no_pending"))
+    await user.should_see(t("quick_find_person"))
+    await user.should_not_see(t("awaiting_action"))
 
     async with session_scope() as session:
         staff = DbUser(

@@ -144,6 +144,36 @@ def _render_book_for(container, user, choices: list[dict], target: dict | None, 
             ui.label(t("booking_for", name=target["label"])).classes("text-sm text-primary")
 
 
+def _date_range_picker(label: str, value: dict[str, str], *, first_day: date, normalize, on_pick) -> ui.date:
+    """A read-only field opening a calendar; `on_pick` gets each range chosen, already normalized."""
+    def as_text(chosen: dict[str, str]) -> str:
+        return f"{chosen['from']} → {chosen['to']}"
+
+    with ui.element("div"):
+        display = ui.input(label, value=as_text(value)).props("outlined dense readonly").classes("min-w-[250px]")
+        with display.add_slot("append"):
+            ui.icon("event").classes("cursor-pointer")
+        with ui.menu() as menu:
+            picker = ui.date(value).props(
+                f"range :options=\"date => date >= '{_qdate_option_date(first_day)}'\""
+            )
+
+    def picked(_event):
+        chosen = as_date_range(picker.value)
+        if chosen is None:
+            return None
+        normalized = normalize(chosen)
+        if normalized != chosen:
+            picker.value = normalized  # comes back here with the corrected range
+            return None
+        display.value = as_text(chosen)
+        menu.close()
+        return on_pick(chosen)
+
+    picker.on_value_change(picked)
+    return picker
+
+
 def render(user: User):
     container = ui.column().classes("w-full")
     with container:
@@ -272,23 +302,15 @@ async def _render_bookings(container, user: User, filter_range=None):
         )
         state = {"range": default_range}
 
-        def _range_label(r):
-            return f"{r['from']} → {r['to']}" if isinstance(r, dict) else ""
-
         sites = [term.code for term in await resolve_terms("sites")]
 
         with ui.row().classes("items-center gap-2 mb-3"):
             ui.icon("date_range", size="sm").classes("text-primary")
-            with ui.element("div"):
-                range_display = ui.input(
-                    t("booking_period"), value=_range_label(default_range),
-                ).props("outlined dense readonly").classes("min-w-[250px]")
-                with range_display.add_slot("append"):
-                    ui.icon("event").classes("cursor-pointer")
-                with ui.menu() as menu:
-                    date_picker = ui.date(default_range).props(
-                        f"range :options=\"date => date >= '{_qdate_option_date(today)}'\""
-                    )
+            _date_range_picker(
+                t("booking_period"), default_range, first_day=today,
+                normalize=lambda chosen: _normalize_view_range(chosen, today, booking_cfg.minimum_lead_days),
+                on_pick=lambda chosen: show_period(chosen),
+            )
 
             all_sites = [t("all_locations")] + sites
             site_select = ui.select(
@@ -305,25 +327,18 @@ async def _render_bookings(container, user: User, filter_range=None):
 
         resource_area = ui.column().classes("w-full")
 
+        async def show_period(chosen):
+            state["range"] = chosen
+            await apply_filter()
+
         async def apply_filter():
-            val = as_date_range(date_picker.value)
-            if val is None:
-                return
-            normalized = _normalize_view_range(val, today, booking_cfg.minimum_lead_days)
-            if normalized != val:
-                date_picker.value = normalized
-                date_picker.update()
-            state["range"] = normalized
-            range_display.value = _range_label(normalized)
-            menu.close()
             await _render_resource_list(
-                container, resource_area, resources, user, is_admin, normalized,
+                container, resource_area, resources, user, is_admin, state["range"],
                 site_filter=site_select.value if site_select.value in sites else None,
                 type_filter=type_select.value if type_select.value in equipment_types else None,
                 setup_buffer_days=booking_cfg.resource_setup_buffer_days,
             )
 
-        date_picker.on_value_change(lambda _: apply_filter())
         site_select.on_value_change(lambda _: apply_filter())
         type_select.on_value_change(lambda _: apply_filter())
 
@@ -474,9 +489,9 @@ async def _load_active_users() -> list[User]:
 async def _resource_card(outer_container, res, user, is_admin, state,
                          is_available=True, booked_by=None, book_range=None):
     with ui.card().classes("cursor-pointer q-py-sm q-px-md").mark("resource-card") as card:
-        with ui.row().classes("items-center justify-between w-full"):
-            with ui.column().classes("gap-0"):
-                with ui.row().classes("items-center gap-2"):
+        with ui.row().classes("items-start justify-between w-full no-wrap"):
+            with ui.column().classes("gap-0 flex-1 min-w-0"):
+                with ui.row().classes("items-center gap-2 no-wrap"):
                     icon = _resource_icon(res.resource_type)
                     ui.icon(icon, size="sm").classes("text-grey-8")
                     ui.label(res.name).classes("font-bold")
@@ -495,7 +510,7 @@ async def _resource_card(outer_container, res, user, is_admin, state,
             ui.badge(
                 t("available") if is_available else f"{t('booked_by')} {booked_by or '?'}",
                 color="positive" if is_available else "warning",
-            )
+            ).classes("shrink-0")
 
         with ui.row().classes("items-center gap-1 mt-1"):
             if lifecycle := _lifecycle_badge_status(res.status):
@@ -591,18 +606,27 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
         today,
         bc.minimum_lead_days,
     )
-    range_label = f"{default_range['from']} → {default_range['to']}"
+    state = {"range": default_range}
 
     os_choices = bc.os_choices
     all_software = bc.software_tags
 
-    ui.label(range_label).classes("text-sm text-grey-8")
-    ui.label(t("booking_period_hint")).classes("text-xs text-grey-8")
-    if book_range and default_range["from"] != book_range.get("from"):
-        ui.label(t("booking_range_shifted", days=bc.minimum_lead_days)).classes("text-xs text-warning")
+    def choose_dates(chosen):
+        state["range"] = chosen
+        shifted.set_visibility(False)
+
+    _date_range_picker(
+        t("booking_dates"), default_range,
+        first_day=_minimum_booking_start(today, bc.minimum_lead_days),
+        normalize=lambda chosen: _normalize_booking_range(chosen, today, bc.minimum_lead_days),
+        on_pick=choose_dates,
+    ).mark("card-dates")
+    shifted = ui.label(t("booking_range_shifted", days=bc.minimum_lead_days)).classes("text-xs text-grey-8")
+    shifted.set_visibility(bool(book_range) and default_range["from"] != book_range.get("from"))
     with ui.row().classes("items-center gap-2"):
         ui.label(t("os")).classes("text-sm")
-        os_select = ui.toggle(os_choices, value=None).props("dense").mark("os-choice")
+        os_select = ui.radio(os_choices, value=None).props("inline dense").mark("os-choice")
+        os_select.props["aria-label"] = t("os")
         os_missing = ui.label(t("select_os")).classes("text-sm text-negative").props("role=alert").mark("os-missing")
         os_missing.set_visibility(False)
 
@@ -650,8 +674,8 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
 
         async def _submit_booking(selected_sw):
             try:
-                s = date.fromisoformat(default_range["from"])
-                e = date.fromisoformat(default_range["to"]) + timedelta(days=1)
+                s = date.fromisoformat(state["range"]["from"])
+                e = date.fromisoformat(state["range"]["to"]) + timedelta(days=1)
             except (ValueError, KeyError):
                 ui.notify(t("invalid_date"), color="negative")
                 return

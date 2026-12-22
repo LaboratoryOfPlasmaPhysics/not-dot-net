@@ -55,10 +55,11 @@ def _preview_line(content: str) -> str:
 
 def render(user: User):
     """Render the dashboard tab content. Returns the refresh coroutine."""
+    shortcuts_container = ui.column().classes("w-full")
     actionable_container = ui.column().classes("w-full")
     my_requests_container = ui.column().classes("w-full")
-    for requests_container in (actionable_container, my_requests_container):
-        requests_container.set_visibility(user.is_active)
+    for member_container in (shortcuts_container, actionable_container, my_requests_container):
+        member_container.set_visibility(user.is_active)
     pages_container = ui.column().classes("w-full mt-6" if user.is_active else "w-full").mark("dashboard-pages")
 
     # Each section clears, awaits the DB, then draws: overlapping refreshes
@@ -68,6 +69,7 @@ def render(user: User):
     async def refresh():
         async with lock:
             if user.is_active:
+                await _render_quick_actions(shortcuts_container, user)
                 await _render_actionable(actionable_container, user)
                 await _render_my_requests(my_requests_container, user)
             await _render_pages_section(pages_container)
@@ -198,22 +200,21 @@ def _render_actionable_urgency_badge(age: int) -> None:
 
 
 
-
 QUICK_ACTIONS = [
-    # (label key, icon, target). "New request" already has its button in the requests header.
-    ("quick_find_person", "person_search", "/?tab=people"),
-    ("quick_book", "event_available", "/?tab=bookings"),
-    ("quick_services", "apps", "/?tab=services"),
+    # (label key, icon, target, permission, look)
+    ("new_request", "add_circle", "/?tab=new_request", "create_workflows", "color=primary"),
+    ("quick_find_person", "person_search", "/?tab=people", None, "outline color=primary"),
+    ("quick_book", "event_available", "/?tab=bookings", None, "outline color=primary"),
+    ("quick_services", "apps", "/?tab=services", None, "outline color=primary"),
 ]
 
 
-def _render_quick_actions() -> None:
-    """Nothing to do: say what the app is for instead of an empty page."""
-    with ui.row().classes("gap-2 mt-2"):
-        for label_key, icon, target in QUICK_ACTIONS:
-            ui.button(t(label_key), icon=icon, on_click=lambda target=target: ui.navigate.to(target)).props(
-                "outline color=primary"
-            )
+async def _render_quick_actions(container, user: User) -> None:
+    allowed = [action for action in QUICK_ACTIONS if action[3] is None or await has_permissions(user, action[3])]
+    container.clear()
+    with container, ui.row().classes("gap-2"):
+        for label_key, icon, target, _, look in allowed:
+            ui.button(t(label_key), icon=icon, on_click=lambda target=target: ui.navigate.to(target)).props(look)
 
 
 # ---------------------------------------------------------------------------
@@ -234,11 +235,6 @@ async def _render_my_requests(container, user: User):
     with container:
         with ui.row().classes("items-center w-full mb-2 gap-3"):
             heading(t(_requests_title_key(sees_all=is_admin)))
-            if await has_permissions(user, "create_workflows"):
-                ui.button(
-                    t("new_request"), icon="add_circle",
-                    on_click=lambda: ui.navigate.to("/?tab=new_request"),
-                ).props("color=primary")
             ui.space()
             period_select = ui.select(
                 options=period_options,
@@ -420,14 +416,12 @@ async def _render_requests_table(container, requests):
 async def _render_actionable(container, user: User):
     container.clear()
     requests = await list_actionable(user)
+    container.set_visibility(bool(requests))
+    if not requests:
+        return
 
     with container:
         heading(t("awaiting_action"), "text-h6 mb-2 mt-4")
-        if not requests:
-            ui.label(t("no_pending")).classes("text-grey-8")
-            _render_quick_actions()
-            return
-
         cfg = (await workflows_config.get()).localized(get_locale())
         wf_labels = await _workflow_labels()
         dash_cfg = await dashboard_config.get()
