@@ -12,6 +12,7 @@ from not_dot_net.backend.vocabularies import list_vocabularies
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.i18n import t
 from not_dot_net.frontend.workflow_editor_options import display_name_to_key
+from not_dot_net.frontend.theme import heading
 
 _FIELD_TYPES = ["text", "email", "phone", "textarea", "date", "select",
                 "file", "location", "checkbox"]
@@ -27,12 +28,12 @@ async def render(user) -> None:
         vocab_keys = [None, *[v.key for v in await list_vocabularies()]]
         with container:
             if not cfg.definitions:
-                ui.label(t("field_defs_empty")).classes("text-grey text-sm")
+                ui.label(t("field_defs_empty")).classes("text-grey-8 text-sm")
             for key in sorted(cfg.definitions):
                 defn = cfg.definitions[key]
                 with ui.row().classes("w-full items-center gap-2"):
                     ui.label(defn.label or defn.key).classes("font-medium")
-                    ui.badge(defn.type).props("color=grey")
+                    ui.badge(defn.type).props("color=grey-8")
                     ui.button(t("edit"),
                               on_click=lambda d=defn: _open_editor(d, vocab_keys, refresh, user)
                               ).props("flat dense")
@@ -95,7 +96,7 @@ def _open_editor(defn: FieldDefinition, vocab_keys, on_done, user) -> None:
     working = defn.model_copy(deep=True)
     dlg = ui.dialog()
     with dlg, ui.card().classes("w-full"):
-        ui.label(working.key).classes("text-h6")
+        heading(working.key)
         ui.input(t("field_display_name"), value=working.label,
                  on_change=lambda e: setattr(working, "label", e.value)
                  ).props("outlined dense stack-label").classes("w-full")

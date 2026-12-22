@@ -10,6 +10,7 @@ from not_dot_net.backend.vocabularies import (
 from not_dot_net.frontend.i18n import t, get_locale
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.workflow_editor_options import display_name_to_key
+from not_dot_net.frontend.theme import heading
 
 
 async def save_vocabulary(vocabulary: StoredVocabulary, *, actor) -> None:
@@ -44,7 +45,7 @@ async def render(user) -> None:
                 with ui.row().classes("w-full items-center gap-2"):
                     ui.label(view.label.get(get_locale()) or view.key).classes("font-medium")
                     if view.source == "builtin":
-                        ui.badge(t("vocab_system")).props("color=grey")
+                        ui.badge(t("vocab_system")).props("color=grey-8")
                     else:
                         stored = cfg.vocabularies[view.key]
                         ui.button(t("edit"),
@@ -107,7 +108,7 @@ def _open_term_editor(vocabulary: StoredVocabulary, on_done, user) -> None:
     dlg = ui.dialog().props("maximized")
     working = vocabulary.model_copy(deep=True)
     with dlg, ui.card().classes("w-full h-full"):
-        ui.label(working.key).classes("text-h6")
+        heading(working.key)
         allow = ui.switch(t("vocab_allow_custom"), value=working.allow_custom)
         rows = ui.column().classes("w-full")
 

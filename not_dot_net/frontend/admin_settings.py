@@ -17,13 +17,14 @@ from not_dot_net.backend.personnel_import import import_personnel, parse_clean_c
 from not_dot_net.backend.permissions import SUPERUSER_ONLY_SECTIONS, check_settings_access, is_superuser_now
 from not_dot_net.frontend.admin_email_templates import render as render_email_templates
 from not_dot_net.frontend.admin_roles import render as render_roles
-from not_dot_net.frontend.i18n import format_datetime, get_locale, t
+from not_dot_net.frontend.i18n import format_datetime, get_locale, labelled, t
 from not_dot_net.frontend.setting_texts import SETTING_TEXTS
 from not_dot_net.frontend.admin_services import render_services_editor
 from not_dot_net.frontend.errors import notify_error, translated_message
 from not_dot_net.frontend.field_definitions_editor import render as render_field_definitions
 from not_dot_net.frontend.vocabularies_editor import render as render_vocabularies
 from not_dot_net.frontend.widgets import chip_list_editor, confirm_dialog, keyed_chip_editor
+from not_dot_net.frontend.theme import heading
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ async def render(user):
         if await is_superuser_now(user):
             await render_email_templates(user)
         else:
-            ui.label(t("superuser_only_section")).classes("text-sm text-grey")
+            ui.label(t("superuser_only_section")).classes("text-sm text-grey-8")
 
     registry = get_registry()
 
@@ -141,14 +142,14 @@ async def render(user):
                 from not_dot_net.frontend.workflow_editor import open_workflow_editor
                 wf_count = len(current.workflows)
                 step_count = sum(len(w.steps) for w in current.workflows.values())
-                ui.label(t("workflow_counts", workflows=wf_count, steps=step_count)).classes("text-sm text-grey mb-2")
+                ui.label(t("workflow_counts", workflows=wf_count, steps=step_count)).classes("text-sm text-grey-8 mb-2")
                 ui.button(
                     t("edit_workflows"),
                     icon="edit",
                     on_click=lambda u=user: open_workflow_editor(u),
                 ).props("color=primary")
             elif prefix in SUPERUSER_ONLY_SECTIONS and not await is_superuser_now(user):
-                ui.label(t("superuser_only_section")).classes("text-sm text-grey")
+                ui.label(t("superuser_only_section")).classes("text-sm text-grey-8")
             elif prefix == "services":
                 await render_services_editor(user)
                 with ui.expansion(t("services_advanced")).classes("w-full"):
@@ -250,7 +251,7 @@ async def _render_form(prefix, cfg_section, current, user):
     )
     with ui.row():
         ui.button(t("save"), on_click=save).props("color=primary").mark("form-save")
-        ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey")
+        ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8")
 
 
 async def _render_yaml_editor(prefix, cfg_section, current, user):
@@ -285,7 +286,7 @@ async def _render_yaml_editor(prefix, cfg_section, current, user):
     )
     with ui.row():
         ui.button(t("save"), on_click=save).props("color=primary").mark("yaml-save")
-        ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey")
+        ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8")
 
 
 async def _may_manage_settings(user, prefix: str) -> bool:
@@ -303,7 +304,7 @@ IMPORT_MAX_UPLOAD_MB = 200
 
 
 def _render_import_export(user):
-    ui.label(t("import_export_help")).classes("text-sm text-grey mb-2")
+    ui.label(t("import_export_help")).classes("text-sm text-grey-8 mb-2")
 
     with ui.row().classes("items-center gap-2"):
         async def do_export():
@@ -389,7 +390,7 @@ async def _handle_import_upload(e, *, replace: bool, user):
 
 def _render_personnel_import(user):
     """Super-user-only: import historical contract history from a clean CSV."""
-    ui.label(t("personnel_import_help")).classes("text-sm text-grey mb-2")
+    ui.label(t("personnel_import_help")).classes("text-sm text-grey-8 mb-2")
 
     async def handle_upload(e):
         await _handle_personnel_import_upload(e, user=user)
@@ -415,7 +416,7 @@ async def _handle_personnel_import_upload(e, *, user):
         records = parse_clean_csv_text(text)
     except ValueError as exc:
         logger.warning("Personnel import: invalid CSV: %s", exc)
-        ui.notify(f"{t('personnel_import_invalid')}: {translated_message(exc, get_locale())}", color="negative")
+        ui.notify(labelled(t('personnel_import_invalid'), translated_message(exc, get_locale())), color="negative")
         return
     try:
         summary = await import_personnel(records, actor=user)
@@ -434,14 +435,14 @@ async def _handle_personnel_import_upload(e, *, user):
 def _render_ldap_sync(user):
     """Sync all AD users button — placed inside the LDAP settings expansion."""
     ui.separator().classes("my-3")
-    ui.label(t("sync_ad_help")).classes("text-sm text-grey mb-2")
+    ui.label(t("sync_ad_help")).classes("text-sm text-grey-8 mb-2")
 
     def open_sync_dialog():
         from not_dot_net.backend.auth.ldap import sync_all_from_ldap, LdapModifyError
 
         dialog = ui.dialog()
         with dialog, ui.card().classes("w-96"):
-            ui.label(t("sync_ad_users")).classes("text-h6")
+            heading(t("sync_ad_users"))
             username_input = ui.input(t("ad_admin_username")).props("outlined dense")
             password_input = ui.input(t("password"), password=True).props("outlined dense")
             error_label = ui.label("").classes("text-negative")
@@ -508,7 +509,7 @@ def _render_mail_test(user):
             try:
                 await send_test_mail(target)
             except Exception as exc:
-                ui.notify(f"{t('mail_test_failed')}: {exc}", color="negative", multi_line=True)
+                ui.notify(labelled(t('mail_test_failed'), exc), color="negative", multi_line=True)
                 return
             ui.notify(t("mail_test_success"), color="positive")
 
@@ -570,7 +571,7 @@ async def _render_mail_outbox(user):
         rows = await _load_rows(state)
         with table_container:
             if not rows:
-                ui.label(t("mail_outbox_empty")).classes("text-grey")
+                ui.label(t("mail_outbox_empty")).classes("text-grey-8")
                 return
             cols = pending_columns if state == "pending" else failed_columns
             ui.table(columns=cols, rows=rows, row_key="id").props("flat bordered dense").classes("w-full")

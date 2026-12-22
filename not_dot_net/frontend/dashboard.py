@@ -31,6 +31,7 @@ from not_dot_net.frontend.workflow_step import (
     event_label,
     render_step_progress,
 )
+from not_dot_net.frontend.theme import heading
 
 
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
@@ -109,7 +110,7 @@ def _format_date(dt) -> str:
 _STATUS_COLOR = {
     RequestStatus.COMPLETED: "positive",
     RequestStatus.REJECTED: "negative",
-    RequestStatus.CANCELLED: "grey",
+    RequestStatus.CANCELLED: "grey-8",
 }
 
 
@@ -117,7 +118,7 @@ def _status_badge(status: str, *, needs_action: bool) -> tuple[str, str]:
     """(label, colour) of the status badge. A completed request whose AD step
     failed is not done: the person is still missing their access."""
     if status == RequestStatus.COMPLETED and needs_action:
-        return t("completed_action_needed"), "orange-9"
+        return t("completed_action_needed"), "warning"
     return t(status), _STATUS_COLOR.get(status, "primary")
 
 
@@ -195,22 +196,20 @@ def _render_actionable_urgency_badge(age: int) -> None:
 
 
 QUICK_ACTIONS = [
-    # (label key, icon, target, permission or None)
-    ("quick_find_person", "person_search", "/?tab=people", None),
-    ("quick_book", "event_available", "/?tab=bookings", None),
-    ("quick_services", "apps", "/?tab=services", None),
-    ("new_request", "add_circle", "/?tab=new_request", "create_workflows"),
+    # (label key, icon, target). "New request" already has its button in the requests header.
+    ("quick_find_person", "person_search", "/?tab=people"),
+    ("quick_book", "event_available", "/?tab=bookings"),
+    ("quick_services", "apps", "/?tab=services"),
 ]
 
 
-async def _render_quick_actions(user) -> None:
+def _render_quick_actions() -> None:
     """Nothing to do: say what the app is for instead of an empty page."""
     with ui.row().classes("gap-2 mt-2"):
-        for label_key, icon, target, permission in QUICK_ACTIONS:
-            if permission is None or await has_permissions(user, permission):
-                ui.button(t(label_key), icon=icon, on_click=lambda target=target: ui.navigate.to(target)).props(
-                    "outline color=primary"
-                )
+        for label_key, icon, target in QUICK_ACTIONS:
+            ui.button(t(label_key), icon=icon, on_click=lambda target=target: ui.navigate.to(target)).props(
+                "outline color=primary"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +229,7 @@ async def _render_my_requests(container, user: User):
 
     with container:
         with ui.row().classes("items-center w-full mb-2 gap-3"):
-            ui.label(t(_requests_title_key(sees_all=is_admin))).classes("text-h6")
+            heading(t(_requests_title_key(sees_all=is_admin)))
             if await has_permissions(user, "create_workflows"):
                 ui.button(
                     t("new_request"), icon="add_circle",
@@ -262,7 +261,7 @@ async def _render_requests_table(container, requests):
 
     with container:
         if not requests:
-            ui.label(t("no_requests")).classes("text-grey")
+            ui.label(t("no_requests")).classes("text-grey-8")
             return
 
         cfg = (await workflows_config.get()).localized(get_locale())
@@ -357,6 +356,7 @@ async def _render_requests_table(container, requests):
                     />
                     <div v-else-if="col.name === 'progress'" class="flex items-center gap-1" style="min-width: 80px">
                         <q-linear-progress
+                            :aria-label="col.label + ' ' + col.value"
                             :value="props.row.progress_pct"
                             :color="props.row.status === 'rejected' ? 'negative' : props.row.status === 'completed' ? 'positive' : props.row.status === 'cancelled' ? 'grey' : 'primary'"
                             style="width: 50px; height: 6px"
@@ -379,16 +379,16 @@ async def _render_requests_table(container, requests):
         with table.add_slot("top-right"):
             with ui.row().classes("items-center gap-2"):
                 type_filter = ui.select(
-                    options=[""] + type_options,
+                    options={"": t("all"), **{name: name for name in type_options}},
                     value="",
                     label=t("workflow_type"),
-                ).props("outlined dense clearable").classes("min-w-[160px]")
+                ).props("outlined dense").classes("min-w-[160px]")
 
                 status_filter = ui.select(
-                    options={"": "", **dict(sorted(status_options.items(), key=lambda kv: kv[1]))},
+                    options={"": t("all"), **dict(sorted(status_options.items(), key=lambda kv: kv[1]))},
                     value="",
                     label=t("status"),
-                ).props("outlined dense clearable").classes("min-w-[140px]")
+                ).props("outlined dense").classes("min-w-[140px]")
 
                 search = ui.input(placeholder=t("search")).props("outlined dense clearable").classes("min-w-[160px]")
 
@@ -418,10 +418,10 @@ async def _render_actionable(container, user: User):
     requests = await list_actionable(user)
 
     with container:
-        ui.label(t("awaiting_action")).classes("text-h6 mb-2 mt-4")
+        heading(t("awaiting_action"), "text-h6 mb-2 mt-4")
         if not requests:
-            ui.label(t("no_pending")).classes("text-grey")
-            await _render_quick_actions(user)
+            ui.label(t("no_pending")).classes("text-grey-8")
+            _render_quick_actions()
             return
 
         cfg = (await workflows_config.get()).localized(get_locale())
@@ -487,7 +487,7 @@ async def _render_actionable(container, user: User):
                     with ui.row().classes("items-center justify-between w-full"):
                         with ui.column().classes("gap-0"):
                             ui.label(target or group_label).classes("font-bold")
-                            ui.label(group_label).classes("text-xs text-grey")
+                            ui.label(group_label).classes("text-xs text-grey-8")
                         with ui.row().classes("items-center gap-1"):
                             if age >= dash_cfg.urgency_aging_days:
                                 ui.icon("warning", size="xs").classes("text-negative")

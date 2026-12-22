@@ -17,6 +17,7 @@ from not_dot_net.backend.roles import roles_config
 from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.backend.vocabularies import field_options
 from not_dot_net.frontend.i18n import format_datetime, get_locale, t
+from not_dot_net.frontend.theme import heading
 
 
 _LAST_LOGON_BUCKETS: dict[str, timedelta | None] = {
@@ -334,7 +335,7 @@ def _open_edit_dialog(row: dict, current_user: User, on_done) -> None:
     user_id = row["_id"]
     dialog = ui.dialog().props("maximized=false")
     with dialog, ui.card().classes("min-w-[520px]"):
-        ui.label(row.get("name") or row.get("email")).classes("text-h6")
+        heading(row.get("name") or row.get("email"))
         container = ui.column().classes("w-full")
 
         async def populate():

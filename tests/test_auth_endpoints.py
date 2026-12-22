@@ -182,8 +182,8 @@ async def test_login_endpoint_does_not_enumerate_accounts():
     assert nonexistent_user.status_code == 303
     assert wrong_password.headers["location"] == "/login?error=1"
     assert nonexistent_user.headers["location"] == "/login?error=1"
-    assert "set-cookie" not in wrong_password.headers
-    assert "set-cookie" not in nonexistent_user.headers
+    assert "fastapiusersauth" not in wrong_password.headers.get("set-cookie", "")
+    assert "fastapiusersauth" not in nonexistent_user.headers.get("set-cookie", "")
 
 
 async def test_login_endpoint_empty_credentials_fail_like_any_other_failure():
@@ -197,7 +197,7 @@ async def test_login_endpoint_empty_credentials_fail_like_any_other_failure():
 
     assert response.status_code == 303
     assert response.headers["location"] == "/login?error=1"
-    assert "set-cookie" not in response.headers
+    assert "fastapiusersauth" not in response.headers.get("set-cookie", "")
 
 
 async def test_login_endpoint_rejects_inactive_user():
@@ -220,7 +220,7 @@ async def test_login_endpoint_rejects_inactive_user():
 
     assert response.status_code == 303
     assert response.headers["location"] == "/login?error=1"
-    assert "set-cookie" not in response.headers
+    assert "fastapiusersauth" not in response.headers.get("set-cookie", "")
 
 
 async def test_login_endpoint_success_emits_audit_event():

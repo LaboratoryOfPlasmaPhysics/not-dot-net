@@ -44,6 +44,10 @@ function loadScript(src) {
   return promise;
 }
 
+// Narrower than this, the name tags cover each other: they show on tap instead,
+// and the list of places under the plan names them all.
+const NARROW_PX = 600;
+
 const ALL_KINDS = ["room", "desk", "wall_plug", "asset", "other"];
 
 export default {
@@ -210,7 +214,7 @@ export default {
           });
         }
         layer.bindTooltip(point.label, {
-          permanent: true,
+          permanent: this.$el.clientWidth >= NARROW_PX,
           direction: "right",
           className: "nicegui-leaflet-pin-label",
         });

@@ -55,4 +55,4 @@ async def test_admin_card_shows_current_and_previous(user: UiUser):
     await user.open(f"/workflow/request/{req.id}")
 
     await user.should_see("NEW.png")        # current
-    await user.should_see("previous version")  # history expansion label
+    await user.should_see("Previous versions")  # history expansion label

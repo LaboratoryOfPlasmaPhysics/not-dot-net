@@ -44,4 +44,4 @@ async def test_bookings_render_once(user: UiUser):
 
 
 async def test_pages_render_once(user: UiUser):
-    assert await _refresh_twice_at_once(user, pages.render, "/_pages_race", "Pages") == 1
+    assert await _refresh_twice_at_once(user, pages.render, "/_pages_race", "No pages yet") == 1

@@ -4,7 +4,7 @@ import logging
 import time
 from html import escape as html_escape
 from typing import Optional
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, unquote, urlencode, urlparse
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
@@ -26,6 +26,7 @@ from not_dot_net.backend.users import get_user_manager, cookie_transport, end_se
 from not_dot_net.frontend.i18n import apply_client_locale, t
 from not_dot_net.backend.auth import login_throttle
 from not_dot_net.backend.auth.ldap import AdPasswordExpired, AdUnavailable
+from not_dot_net.frontend.theme import heading, set_page_title
 
 logger = logging.getLogger("not_dot_net.login")
 
@@ -78,7 +79,7 @@ async def handle_login(
     ip = request_ip(request) or ""
     if login_throttle.retry_after_seconds(username, ip, known_device=_is_known_device(request, username)):
         logger.warning("Throttled login attempt for '%s' from %s", username, ip or "unknown")
-        return RedirectResponse("/login?error=throttled", status_code=303)
+        return _back_to_login("throttled", username, redirect_to)
 
     # Try local auth first
     credentials = OAuth2PasswordRequestForm(
@@ -102,12 +103,12 @@ async def handle_login(
             )
         except AdUnavailable:
             # The password was never checked, so this is no failed attempt.
-            return RedirectResponse("/login?error=unavailable", status_code=303)
+            return _back_to_login("unavailable", username, redirect_to)
 
     if user is None or not user.is_active:
         login_throttle.record_failure(username, ip)
         await _audit_failed_superuser_login(username, request)
-        return RedirectResponse("/login?error=1", status_code=303)
+        return _back_to_login("1", username, redirect_to)
 
     login_throttle.record_success(username, ip)
 
@@ -123,6 +124,22 @@ async def handle_login(
     )
 
     await user_manager.on_after_login(user, request)
+    return response
+
+
+# What was typed as username, for the page that says the login failed. A cookie
+# and not the address: addresses are logged, and people type passwords there.
+TYPED_NAME_COOKIE = "ndn_typed_name"
+
+
+def _back_to_login(error: str, username: str, redirect_to: str) -> RedirectResponse:
+    query = {"error": error} | ({"redirect_to": redirect_to} if redirect_to != "/" else {})
+    response = RedirectResponse(f"/login?{urlencode(query)}", status_code=303)
+    if username:
+        response.set_cookie(
+            TYPED_NAME_COOKIE, quote(username[:254]), max_age=60, path="/login",
+            httponly=True, secure=cookie_transport.cookie_secure, samesite="lax",
+        )
     return response
 
 
@@ -267,20 +284,22 @@ def _safe_redirect(redirect_to: str) -> str:
 def setup():
     @ui.page("/login")
     def login(
+        request: Request,
         redirect_to: str = "/",
         error: str = "",
         changed: bool = False,
         user: Optional[User] = Depends(current_active_user_optional),
     ) -> Optional[RedirectResponse]:
         apply_client_locale()
+        set_page_title(t("log_in"))
+        typed_name = unquote(request.cookies.get(TYPED_NAME_COOKIE, "")) if error else ""
         safe_dest = _safe_redirect(redirect_to)
 
         if user is not None:
             return RedirectResponse(safe_dest)
 
-        ui.colors(primary="#0F52AC")
         with ui.column().classes("absolute-center items-center gap-4"):
-            ui.label(t("app_name")).classes("text-h4 text-weight-light").style(
+            heading(t("app_name"), "text-h4 text-weight-light", level=1).style(
                 "color: #0F52AC"
             )
             with ui.card().classes("w-80"):
@@ -298,11 +317,13 @@ def setup():
                           style="display:flex; flex-direction:column; gap:12px; width:100%;">
                         <input type="hidden" name="redirect_to" value="{html_escape(safe_dest)}">
                         <label>{t("email_or_username")}
-                            <input name="username" type="text" autofocus autocomplete="username"
+                            <input name="username" type="text" value="{html_escape(typed_name)}" autocomplete="username"
+                                   {"" if typed_name else "autofocus"}
                                    style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;">
                         </label>
                         <label>{t("password")}
                             <input name="password" type="password" autocomplete="current-password"
+                                   {"autofocus" if typed_name else ""}
                                    style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;">
                         </label>
                         <button type="submit"

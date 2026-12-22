@@ -19,6 +19,7 @@ from not_dot_net.backend.booking_service import release_request_bookings
 from not_dot_net.backend.audit import log_audit
 from not_dot_net.backend.db import User, resolve_user_names, session_scope
 from not_dot_net.backend import mail
+from not_dot_net.backend.email_address import is_email_address
 from not_dot_net.backend.email_templates import render_email
 from not_dot_net.backend.encrypted_storage import (
     EncryptedFile,
@@ -35,6 +36,7 @@ from not_dot_net.backend.permissions import (
     permission,
     users_with_permission,
 )
+from not_dot_net.backend.phone_validation import is_valid_phone
 from not_dot_net.backend.tenure_service import add_tenure
 from not_dot_net.backend.workflow_ad_account import handle_ad_account_creation
 from not_dot_net.backend.workflow_config import workflows_config
@@ -55,7 +57,7 @@ from not_dot_net.backend.workflow_models import (
     WorkflowFile,
     WorkflowRequest,
 )
-from not_dot_net.config import org_config
+from not_dot_net.config import is_field_visible, org_config
 from not_dot_net.backend.user_errors import user_error
 
 logger = logging.getLogger(__name__)
@@ -212,7 +214,27 @@ async def _get_workflow_config(workflow_type: str):
 
 def _target_email(wf, data: dict) -> str | None:
     raw = data.get(wf.target_email_field) if wf.target_email_field else None
-    return raw.strip().lower() if isinstance(raw, str) and raw else None
+    if not isinstance(raw, str) or not raw:
+        return None
+    if not is_email_address(raw):
+        raise user_error(ValueError, "{value!r} is not an email address", value=raw)
+    return raw.strip().lower()
+
+
+async def _refuse_unreadable_values(step_cfg, data: dict | None) -> None:
+    """The form checks this too; a value nobody can read must not get in another way:
+    the tenure, the deadlines and the mails are all built from it."""
+    data = data or {}
+    for field in await resolve_step_fields(step_cfg):
+        value = data.get(field.name)
+        if not value or not is_field_visible(field, data):
+            continue
+        if field.type == "email" and not is_email_address(str(value)):
+            raise user_error(ValueError, "{value!r} is not an email address", value=value)
+        if field.type == "phone" and not is_valid_phone(value):
+            raise user_error(ValueError, "Invalid phone number: {value!r}", value=value)
+        if field.type == "date" and _iso_date(value) is None:
+            raise user_error(ValueError, "{value!r} is not a date: use YYYY-MM-DD", value=value)
 
 
 def _follow_corrected_target(req: WorkflowRequest, wf, submitted: dict) -> None:
@@ -318,11 +340,15 @@ async def _record_tenure_or_report(req: WorkflowRequest, hook) -> None:
         )
 
 
-def _request_date(req: WorkflowRequest, field: str) -> dt_date | None:
+def _iso_date(value) -> dt_date | None:
     try:
-        return dt_date.fromisoformat(req.data.get(field) or "")
+        return dt_date.fromisoformat(value)
     except (ValueError, TypeError):
         return None
+
+
+def _request_date(req: WorkflowRequest, field: str) -> dt_date | None:
+    return _iso_date(req.data.get(field))
 
 
 async def _record_tenure(req: WorkflowRequest, hook, user_id: uuid.UUID) -> None:
@@ -418,6 +444,8 @@ async def submit_step(
 
         if actor_token is not None:
             data = await _filter_step_data(step_cfg, data)
+        if step_cfg.type == "form" and action != "save_draft":
+            await _refuse_unreadable_values(step_cfg, data)
 
         # Effects needing AD credentials must fail before any state change —
         # the frontend prompts for credentials and retries this same call.

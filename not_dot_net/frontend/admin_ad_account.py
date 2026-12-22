@@ -7,6 +7,7 @@ from not_dot_net.frontend.i18n import format_datetime, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.ad_credentials import prompt_ad_credentials
 from not_dot_net.backend.permissions import check_permission, MANAGE_SETTINGS
+from not_dot_net.frontend.theme import heading
 
 
 async def render(current_user) -> None:
@@ -20,7 +21,6 @@ async def render(current_user) -> None:
     from not_dot_net.backend.uid_allocator import list_allocations, seed_from_ad
     from not_dot_net.frontend.admin_settings import _render_form
 
-    ui.label(t("ad_accounts")).classes("text-h5 mb-3")
 
     cfg = await ad_account_config.get()
     if not cfg.users_ous:
@@ -30,7 +30,7 @@ async def render(current_user) -> None:
     await _render_form("ad_account", ad_account_config, cfg, current_user)
 
     ui.separator().classes("my-4")
-    ui.label(t("lock_existing_ad_uids_intro")).classes("text-sm text-grey")
+    ui.label(t("lock_existing_ad_uids_intro")).classes("text-sm text-grey-8")
 
     table_container = ui.column().classes("w-full")
 
@@ -39,7 +39,7 @@ async def render(current_user) -> None:
         rows = await list_allocations(limit=200)
         with table_container:
             if not rows:
-                ui.label(t("uid_allocations_empty")).classes("text-grey")
+                ui.label(t("uid_allocations_empty")).classes("text-grey-8")
                 return
             ui.table(
                 columns=[
@@ -77,6 +77,6 @@ async def render(current_user) -> None:
     ui.button(t("lock_existing_ad_uids"), icon="lock", on_click=_on_lock).props("color=primary")
 
     ui.separator().classes("my-4")
-    ui.label(t("recent_uid_allocations")).classes("text-h6")
+    heading(t("recent_uid_allocations"))
 
     await _refresh_table()

@@ -117,7 +117,7 @@ def setup():
         app_name = ui.input(t("setup_app_name"), value="LPP Intranet").props("outlined")
 
         ui.label(t("setup_mail_heading")).classes("text-sm text-weight-medium mt-4")
-        ui.label(t("setup_mail_hint")).classes("text-xs text-grey")
+        ui.label(t("setup_mail_hint")).classes("text-xs text-grey-8")
         smtp_host = ui.input(t("smtp_host")).props("outlined")
         smtp_port = ui.number(t("smtp_port"), value=587, format="%d").props("outlined")
         from_address = ui.input(t("from_address")).props("outlined")

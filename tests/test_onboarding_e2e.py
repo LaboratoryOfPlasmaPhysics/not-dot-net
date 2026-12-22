@@ -93,7 +93,7 @@ async def test_full_onboarding_with_encrypted_files(monkeypatch):
     # Step 2: Submit newcomer info
     req = await submit_step(
         req.id, actor_id=None, action="submit",
-        data={"first_name": "Marie", "last_name": "Curie", "phone": "+33 1 00 00"},
+        data={"first_name": "Marie", "last_name": "Curie", "phone": "+33 1 69 33 59 00"},
         actor_token=await unlocked(req),
     )
     assert req.current_step == "admin_validation"

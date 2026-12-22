@@ -138,7 +138,7 @@ async def test_awaiting_cards_are_links(user: UiUser, monkeypatch):
     from not_dot_net.frontend import dashboard
     requester = await _person(email="req-link@test.com", full_name="Requester")
     req = await create_request(workflow_type="vpn_access", created_by=requester.id,
-                               data={"target_name": "Anna Link", "target_email": "anna@x"},
+                               data={"target_name": "Anna Link", "target_email": "anna@test.com"},
                                actor=SYSTEM_ACTOR)
 
     async def actionable(_user):

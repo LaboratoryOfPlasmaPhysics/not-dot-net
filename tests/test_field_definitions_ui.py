@@ -58,7 +58,7 @@ async def test_referenced_field_renders_with_definition_label(user: User, superu
         await render(superuser)
 
     await user.open("/_fd_label_test")
-    user.find(kind=ui.card).click()
+    user.find(marker="open-request-mission").click()
     await user.should_see("Phone number")
 
 
@@ -80,7 +80,7 @@ async def test_referenced_field_required_prevents_empty_submit(user: User, super
         await render(superuser)
 
     await user.open("/_fd_required_test")
-    user.find(kind=ui.card).click()
+    user.find(marker="open-request-req_test").click()
     await user.should_see("Contact")
     # Submit without filling in — must see required-field notice
     user.find(t("submit")).click()
@@ -103,7 +103,7 @@ async def test_edit_definition_label_applies_everywhere(user: User, superuser):
         await render(superuser)
 
     await user.open("/_fd_edit_label_before")
-    user.find(kind=ui.card).click()
+    user.find(marker="open-request-job_wf").click()
     await user.should_see("Job title")
 
     # Now update the definition
@@ -114,7 +114,7 @@ async def test_edit_definition_label_applies_everywhere(user: User, superuser):
         await render(superuser)
 
     await user.open("/_fd_edit_label_after")
-    user.find(kind=ui.card).click()
+    user.find(marker="open-request-job_wf").click()
     await user.should_see("Position")
 
 

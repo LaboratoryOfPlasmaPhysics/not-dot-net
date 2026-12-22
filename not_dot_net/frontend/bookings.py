@@ -28,9 +28,10 @@ from not_dot_net.config import bookings_config
 from not_dot_net.backend.db import User, resolve_user_names, session_scope
 from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.backend.vocabularies import resolve_terms
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.i18n import labelled, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.widgets import activatable, as_date_range, confirm_dialog, one_at_a_time, options_with
+from not_dot_net.frontend.theme import heading
 
 RESOURCE_TYPES = ["desktop", "laptop", "office"]
 
@@ -146,7 +147,7 @@ def _render_book_for(container, user, choices: list[dict], target: dict | None, 
 def render(user: User):
     container = ui.column().classes("w-full")
     with container:
-        ui.label(t("loading")).classes("text-grey")
+        ui.label(t("loading")).classes("text-grey-8")
 
     @one_at_a_time
     async def refresh():
@@ -199,7 +200,7 @@ async def _render_bookings(container, user: User, filter_range=None):
     with container:
         # --- My Bookings ---
         if my_bookings:
-            ui.label(t("my_bookings")).classes("text-h6 mb-2")
+            heading(t("my_bookings"), "text-h6 mb-2")
             with ui.element("div").classes(
                 "w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-4"
             ):
@@ -214,9 +215,9 @@ async def _render_bookings(container, user: User, filter_range=None):
                                     _format_booking_period(bk.start_date, bk.end_date)
                                 ).classes("text-sm text-grey-8")
                                 if bk.os_choice:
-                                    ui.label(bk.os_choice).classes("text-xs text-grey")
+                                    ui.label(bk.os_choice).classes("text-xs text-grey-8")
                                 if bk.note:
-                                    ui.label(bk.note).classes("text-xs text-grey")
+                                    ui.label(bk.note).classes("text-xs text-grey-8")
 
                             async def do_cancel(b=bk):
                                 try:
@@ -233,7 +234,9 @@ async def _render_bookings(container, user: User, filter_range=None):
                             )
                             ui.button(
                                 icon="close", on_click=cancel_dlg.open,
-                            ).props("flat dense round color=negative size=sm").tooltip(
+                            ).props(
+                                f'flat dense round color=negative size=sm aria-label="{t("cancel_booking")}"'
+                            ).tooltip(
                                 t("cancel_booking")
                             )
 
@@ -249,7 +252,7 @@ async def _render_bookings(container, user: User, filter_range=None):
 
         # --- Resources header ---
         with ui.row().classes("items-center justify-between w-full mb-2"):
-            ui.label(t("resources")).classes("text-h6")
+            heading(t("resources"))
             if is_admin:
                 with ui.row().classes("gap-2"):
                     ui.button(
@@ -325,7 +328,8 @@ async def _render_bookings(container, user: User, filter_range=None):
         type_select.on_value_change(lambda _: apply_filter())
 
         if not resources:
-            ui.label(t("no_bookings")).classes("text-grey")
+            # "Add resource" is right above, for those who may.
+            ui.label(t("no_equipment")).classes("text-grey-8")
             return
 
         # Initial render with default range
@@ -376,7 +380,7 @@ async def _render_resource_list(outer_container, area, resources, user, is_admin
 
     with area:
         if not filtered:
-            ui.label(t("no_bookings")).classes("text-grey")
+            ui.label(t("no_equipment_match")).classes("text-grey-8")
             return
 
         # Group by site
@@ -409,9 +413,9 @@ async def _render_resource_list(outer_container, area, resources, user, is_admin
 
 _STATUS_COLOR = {
     "available": "positive",
-    "booked": "orange",
+    "booked": "warning",
     "ready": "primary",
-    "in_use": "blue",
+    "in_use": "blue-8",
     "returned": "purple",
     "out_of_service": "negative",
 }
@@ -424,7 +428,7 @@ def _lifecycle_badge_status(status: str) -> str | None:
 
 
 def _status_color(status: str) -> str:
-    return _STATUS_COLOR.get(status, "grey")
+    return _STATUS_COLOR.get(status, "grey-8")
 
 
 _RESOURCE_ICON = {"desktop": "desktop_windows", "laptop": "laptop", "office": "meeting_room"}
@@ -474,9 +478,9 @@ async def _resource_card(outer_container, res, user, is_admin, state,
             with ui.column().classes("gap-0"):
                 with ui.row().classes("items-center gap-2"):
                     icon = _resource_icon(res.resource_type)
-                    ui.icon(icon, size="sm").classes("text-grey-7")
+                    ui.icon(icon, size="sm").classes("text-grey-8")
                     ui.label(res.name).classes("font-bold")
-                ui.label(t(res.resource_type)).classes("text-xs text-grey")
+                ui.label(t(res.resource_type)).classes("text-xs text-grey-8")
                 if res.specs:
                     specs = res.specs
                     parts = []
@@ -487,17 +491,17 @@ async def _resource_card(outer_container, res, user, is_admin, state,
                     if specs.get("gpu") and specs["gpu"] != "—":
                         parts.append(specs["gpu"])
                     if parts:
-                        ui.label(" · ".join(parts)).classes("text-xs text-grey-6")
+                        ui.label(" · ".join(parts)).classes("text-xs text-grey-8")
             ui.badge(
                 t("available") if is_available else f"{t('booked_by')} {booked_by or '?'}",
-                color="positive" if is_available else "orange",
+                color="positive" if is_available else "warning",
             )
 
         with ui.row().classes("items-center gap-1 mt-1"):
             if lifecycle := _lifecycle_badge_status(res.status):
                 ui.badge(t(f"status_{lifecycle}"), color=_status_color(lifecycle))
             if not res.active:
-                ui.badge(t("retired"), color="grey")
+                ui.badge(t("retired"), color="grey-8")
 
         detail = ui.column().classes("w-full mt-2")
         detail.set_visibility(False)
@@ -530,7 +534,7 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
             for key in ("cpu", "ram", "hdd", "gpu"):
                 val = res.specs.get(key)
                 if val and val != "—":
-                    ui.label(f"{t(key)}: {val}")
+                    ui.label(labelled(t(key), val))
 
     # Upcoming bookings
     today = date.today()
@@ -548,12 +552,12 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
                 ui.label(
                     _format_booking_period(bk.start_date, bk.end_date)
                 ).classes("text-sm")
-                ui.label(owner_name).classes("text-sm text-grey")
+                ui.label(owner_name).classes("text-sm text-grey-8")
                 if bk.os_choice:
                     ui.badge(bk.os_choice, color="blue-grey").props("dense")
                 if bk.software_tags:
                     for sw in bk.software_tags:
-                        ui.badge(sw, color="grey").props("dense outline")
+                        ui.badge(sw, color="grey-8").props("dense outline")
                 if is_own or is_admin:
                     async def do_cancel(b=bk):
                         try:
@@ -569,7 +573,7 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
                         confirm_label=t("cancel_booking"), confirm_icon="event_busy",
                     )
                     ui.button(icon="close", on_click=cancel_dlg.open).props(
-                        "flat dense round size=xs color=negative"
+                        f'flat dense round size=xs color=negative aria-label="{t("cancel_booking")}"'
                     ).tooltip(t("cancel_booking"))
 
     # Book form — only for authenticated users
@@ -593,15 +597,22 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
     all_software = bc.software_tags
 
     ui.label(range_label).classes("text-sm text-grey-8")
-    ui.label(t("booking_period_hint")).classes("text-xs text-grey-7")
+    ui.label(t("booking_period_hint")).classes("text-xs text-grey-8")
     if book_range and default_range["from"] != book_range.get("from"):
-        ui.label(t("booking_range_shifted", days=bc.minimum_lead_days)).classes("text-xs text-orange-9")
+        ui.label(t("booking_range_shifted", days=bc.minimum_lead_days)).classes("text-xs text-warning")
     with ui.row().classes("items-center gap-2"):
         ui.label(t("os")).classes("text-sm")
-        os_select = ui.toggle(os_choices, value=None).props("dense")
+        os_select = ui.toggle(os_choices, value=None).props("dense").mark("os-choice")
+        os_missing = ui.label(t("select_os")).classes("text-sm text-negative").props("role=alert").mark("os-missing")
+        os_missing.set_visibility(False)
 
     chip_state = {"selected": set()}
     sw_container = ui.row().classes("flex-wrap gap-1")
+    no_software = ui.label(t("no_software_note")).classes("text-xs text-grey-8")
+    no_software.set_visibility(False)
+
+    def _note_no_software():
+        no_software.set_visibility(bool(os_select.value) and not chip_state["selected"])
 
     def _rebuild_chips(os_name):
         sw_container.clear()
@@ -623,11 +634,14 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
                         c._props["color"] = "primary"
                         c._props["text-color"] = "white"
                     c.update()
+                    _note_no_software()
 
                 chip.on_click(toggle)
 
     def on_os_change(e):
         _rebuild_chips(e.value)
+        os_missing.set_visibility(False)
+        _note_no_software()
 
     os_select.on_value_change(on_os_change)
 
@@ -659,25 +673,11 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
 
         async def do_book():
             if not os_select.value:
-                ui.notify(t("select_os"), color="warning")
+                os_missing.set_visibility(True)
                 return
-            selected_sw = list(chip_state["selected"])
-            if not selected_sw:
-                with ui.dialog() as confirm_dialog, ui.card():
-                    ui.label(t("no_software_confirm"))
+            await _submit_booking(list(chip_state["selected"]))
 
-                    async def confirm():
-                        confirm_dialog.close()
-                        await _submit_booking(selected_sw)
-
-                    with ui.row():
-                        ui.button(t("cancel"), on_click=confirm_dialog.close).props("flat")
-                        ui.button(t("book_anyway"), on_click=confirm).props("color=primary")
-                confirm_dialog.open()
-                return
-            await _submit_booking(selected_sw)
-
-        ui.button(t("book"), on_click=do_book).props("color=primary")
+        ui.button(t("book"), on_click=do_book).props("color=primary").mark("book")
 
     # Admin controls
     if is_admin:
@@ -685,7 +685,7 @@ async def _render_resource_detail(outer_container, res, user, is_admin, book_ran
 
         if res.resource_type != "office" and res.active:
             with ui.row().classes("items-center gap-2 mt-2"):
-                ui.label(t("status") + ":").classes("text-sm")
+                ui.label(labelled(t("status"))).classes("text-sm")
                 ui.badge(t(f"status_{res.status}"), color=_status_color(res.status))
             with ui.row().classes("gap-2 mt-1 flex-wrap"):
                 for nxt in available_transitions(res.status):
@@ -787,7 +787,7 @@ async def _show_migration_dialog(outer_container, user, res, upcoming):
     names = await resolve_user_names([bk.user_id for bk in upcoming])
 
     with ui.dialog() as dlg, ui.card().classes("w-[36rem]"):
-        ui.label(t("migrate_bookings_title").format(name=res.name)).classes("text-h6")
+        heading(t("migrate_bookings_title").format(name=res.name))
         ui.label(t("migrate_bookings_hint")).classes("text-sm text-grey-8")
 
         selects = {}
@@ -825,7 +825,7 @@ async def _show_resource_dialog(outer_container, user, resource=None, on_saved=N
     editing = resource is not None
 
     with ui.dialog() as dialog, ui.card().classes("w-96"):
-        ui.label(t("edit_resource") if editing else t("add_resource")).classes("text-h6")
+        heading(t("edit_resource") if editing else t("add_resource"))
 
         name_input = ui.input(
             t("resource_name"), value=resource.name if editing else "",
@@ -946,7 +946,7 @@ def _show_software_dialog(outer_container, user):
         state = {"os_list": list(os_list), "sw_tags": sw_tags, "active_os": os_list[0] if os_list else None}
 
         with ui.dialog() as dialog, ui.card().classes("w-[600px]"):
-            ui.label(t("manage_software")).classes("text-h6")
+            heading(t("manage_software"))
 
             # --- OS list ---
             ui.label(t("os")).classes("text-subtitle2 mt-2")

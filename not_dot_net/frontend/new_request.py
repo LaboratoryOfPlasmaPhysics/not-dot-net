@@ -26,6 +26,10 @@ from not_dot_net.backend.workflow_uploads import (
 from not_dot_net.config import WorkflowStepConfig
 from not_dot_net.frontend.i18n import get_locale, t
 from not_dot_net.frontend.workflow_step import render_step_form
+from not_dot_net.frontend.errors import notify_error
+from not_dot_net.frontend.leaving import nothing_unsaved
+from not_dot_net.frontend.theme import heading
+from not_dot_net.frontend.widgets import activatable
 
 _CLONE_DATE_FIELDS = {"departure_date", "return_date", "start_date", "end_date"}
 
@@ -152,7 +156,7 @@ async def render(user: User):
             t("back_to_dashboard"), icon="arrow_back",
             on_click=lambda: ui.navigate.to("/?tab=dashboard"),
         ).props("flat dense no-caps")
-        ui.label(t("select_workflow")).classes("text-h6 mb-4")
+        heading(t("select_workflow"), "text-h6 mb-4")
 
         for wf_key, wf_config in cfg.workflows.items():
             if not can_create:
@@ -160,27 +164,38 @@ async def render(user: User):
             if not wf_config.steps:
                 continue
 
-            with ui.card().classes("w-full cursor-pointer") as card:
-                ui.label(wf_config.label).classes("font-bold")
+            with ui.card().classes("w-full"):
+                with ui.row().classes("w-full items-center justify-between cursor-pointer") as opener:
+                    ui.label(wf_config.label).classes("font-bold")
+                    ui.icon("expand_more", size="sm").classes("text-grey-8")
+                opener.mark(f"open-request-{wf_key}").props("aria-expanded=false")
 
                 form_container = ui.column().classes("w-full mt-2")
                 form_container.set_visibility(False)
-                form_container.on("click.stop", js_handler="() => {}")
 
                 first_step = wf_config.steps[0]
 
-                async def handle_submit(data, key=wf_key, fc=form_container, step=first_step, staged_uploads=None):
+                def show_form(shown: bool, fc=form_container, opener=opener) -> None:
+                    fc.set_visibility(shown)
+                    opener.props(f"aria-expanded={'true' if shown else 'false'}")
+
+                async def handle_submit(data, key=wf_key, fc=form_container, step=first_step, staged_uploads=None,
+                                        show_form=show_form):
                     try:
                         req = await _create_and_submit_request(user, key, step, data, staged_uploads)
+                    except ValueError as e:
+                        notify_error(e)
+                        return
                     except Exception:
                         logger.exception("Failed to create workflow request %s", key)
                         ui.notify(t("request_creation_failed"), color="negative")
                         return
+                    nothing_unsaved()
                     ui.notify(t("request_created"), color="positive")
                     fc.clear()  # next open starts a fresh form
                     choice = await booking_choice_for(req)
                     if choice is None:
-                        fc.set_visibility(False)
+                        show_form(False)
                         return
                     with fc:
                         ui.button(
@@ -189,9 +204,10 @@ async def render(user: User):
                         ).props("color=primary")
 
                 async def _open_form(fc=form_container, step=first_step, key=wf_key,
-                                     wf=wf_config, prefill_data=None, submit_fn=handle_submit):
+                                     wf=wf_config, prefill_data=None, submit_fn=handle_submit,
+                                     show_form=show_form):
                     fc.clear()
-                    fc.set_visibility(True)
+                    show_form(True)
                     with fc:
                         prefill = dict(prefill_data or {})
                         staged_uploads: dict[str, StagedUpload] = {}
@@ -235,16 +251,17 @@ async def render(user: User):
                             max_upload_size_mb=max_upload_size_mb,
                         )
 
-                async def toggle_form(fc=form_container, step=first_step, key=wf_key, open_fn=_open_form):
+                async def toggle_form(fc=form_container, step=first_step, key=wf_key, open_fn=_open_form,
+                                      show_form=show_form):
                     # Collapse only hides: re-rendering would wipe what was typed.
                     if fc.visible:
-                        fc.set_visibility(False)
+                        show_form(False)
                     elif fc.default_slot.children:
-                        fc.set_visibility(True)
+                        show_form(True)
                     else:
                         await open_fn(fc, step, key)
 
-                card.on("click", toggle_form)
+                activatable(opener, toggle_form)
 
                 if clone and clone.get("type") == wf_key:
                     clone_data = {k: v for k, v in clone.get("data", {}).items() if k not in _CLONE_DATE_FIELDS}

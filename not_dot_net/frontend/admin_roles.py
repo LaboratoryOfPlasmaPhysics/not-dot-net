@@ -9,6 +9,7 @@ from not_dot_net.backend.permissions import check_permission, get_permissions, M
 from not_dot_net.backend.roles import RoleDefinition, RolesConfig, roles_config
 from not_dot_net.frontend.i18n import t
 from not_dot_net.frontend.widgets import confirm_dialog, options_with
+from not_dot_net.frontend.theme import heading
 
 
 async def render(user):
@@ -49,12 +50,12 @@ async def _render_roles(container, user):
     user_counts = await _user_count_by_role()
 
     with container:
-        ui.label(t("roles")).classes("text-h6 mb-2")
+        heading(t("roles"), "text-h6 mb-2")
 
         for role_key, role_def in sorted(cfg.roles.items()):
             count = user_counts.get(role_key, 0)
             with ui.expansion(
-                f"{role_def.label} ({role_key}) — {count} users, {len(role_def.permissions)} permissions"
+                t("role_summary", label=role_def.label, key=role_key, users=count, permissions=len(role_def.permissions))
             ).classes("w-full"):
                 await _render_role_editor(container, user, role_key, role_def, all_perms, count)
 

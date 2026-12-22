@@ -413,7 +413,7 @@ async def test_onboarding_v2_full_flow(monkeypatch):
     # Step 2: Newcomer submits info via token
     req = await submit_step(
         req.id, actor_id=None, action="submit",
-        data={"first_name": "Marie", "last_name": "Curie", "phone": "+33 1 00 00"},
+        data={"first_name": "Marie", "last_name": "Curie", "phone": "+33 1 69 33 59 00"},
         actor_token=await unlocked(req),
     )
     assert req.current_step == "admin_validation"

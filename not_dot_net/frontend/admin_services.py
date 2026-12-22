@@ -68,8 +68,8 @@ async def render_services_editor(user) -> None:
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 ui.icon(entry.icon or "apps").classes("text-primary")
                 ui.label(entry.name).classes("font-medium")
-                ui.label(entry.category).classes("text-sm text-grey-7")
-                ui.label(entry.url).classes("text-sm text-grey-7 ellipsis")
+                ui.label(entry.category).classes("text-sm text-grey-8")
+                ui.label(entry.url).classes("text-sm text-grey-8 ellipsis")
                 ui.space()
                 ui.button(icon="edit", on_click=lambda i=index: open_form(i)
                           ).props("flat dense").mark(f"service-edit-{index}")

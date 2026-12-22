@@ -27,6 +27,7 @@ from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.page_content import page_markdown, section_block
 from not_dot_net.frontend.public_page import visible_page
 from not_dot_net.frontend.widgets import confirm_dialog, one_at_a_time
+from not_dot_net.frontend.theme import heading
 
 # A plain click opens the page in place, so the list keeps its search; a
 # ctrl/middle click still follows the href into a new tab.
@@ -89,14 +90,13 @@ class _PagesTab:
         pages = await list_pages(published_only=not self.can_manage)
         self.list_box.clear()
         with self.list_box:
-            with ui.row().classes("items-center justify-between w-full mb-3"):
-                ui.label(t("pages")).classes("text-h6")
+            with ui.row().classes("items-center justify-end w-full mb-3"):
                 if self.can_manage:
                     ui.button(t("new_page"), icon="add", on_click=lambda: self.edit(None)).props(
                         "flat color=primary")
             if not pages:
                 # Not page_not_found: an empty list is a normal state, not an error.
-                ui.label(t("pages_empty")).classes("text-grey")
+                ui.label(t("pages_empty")).classes("text-grey-8")
                 return
             search = ui.input(placeholder=t("page_search"), value=self.query).props(
                 "outlined dense clearable debounce=200"
@@ -117,7 +117,7 @@ class _PagesTab:
 
     def _draw_pages(self, pages, searching: bool) -> None:
         if not pages:
-            ui.label(t("page_search_empty")).classes("text-grey")
+            ui.label(t("page_search_empty")).classes("text-grey-8")
             return
         drafts = [p for p in pages if not p.published]
         self._draw_sections([p for p in pages if p.published])
@@ -195,12 +195,12 @@ class _PagesTab:
                         ui.button(t("page_publish"), icon="publish", on_click=lambda: self.publish(page)).props(
                             "unelevated color=primary").mark("page-view-publish")
             if page is None:
-                ui.label(t("page_not_found")).classes("text-h6")
+                heading(t("page_not_found"))
             else:
-                ui.label(page.title).classes("text-h4 text-weight-light").style("color: #0F52AC")
+                heading(page.title, "text-h4 text-weight-light").style("color: #0F52AC")
                 if not page.published:
                     ui.label(t("page_draft_banner")).classes(
-                        "w-full q-pa-sm text-weight-medium bg-orange-2 text-orange-10 rounded-borders")
+                        "w-full q-pa-sm text-weight-medium bg-orange-2 text-warning rounded-borders")
                 page_markdown(page.content)
         self.list_box.set_visibility(False)
         self.view_box.set_visibility(True)
@@ -240,7 +240,7 @@ def _files_strip(user: User, page) -> None:
     with ui.row().classes("items-center gap-2 w-full"):
         ui.label(t("page_files")).classes("text-caption text-grey-8")
         if page is None:
-            ui.label(t("page_files_after_save")).classes("text-caption text-grey-6")
+            ui.label(t("page_files_after_save")).classes("text-caption text-grey-8")
             return
         box = ui.row().classes("items-center gap-1").mark("page-files")
 
@@ -250,7 +250,7 @@ def _files_strip(user: User, page) -> None:
                 for name, size in list_page_files(page.id):
                     with ui.row().classes("items-center gap-0 q-px-sm rounded-borders bg-grey-2 no-wrap"):
                         ui.link(name, page_file_url(page.slug, name), new_tab=True).classes("text-body2")
-                        ui.label(_size(size)).classes("text-caption text-grey-7 q-ml-xs")
+                        ui.label(_size(size)).classes("text-caption text-grey-8 q-ml-xs")
                         copy = ui.button(icon="content_copy", on_click=lambda n=name: copy_link(n)).props(
                             "flat dense round size=sm").mark("page-file-copy")
                         remove = ui.button(icon="close", on_click=lambda n=name: ask_remove(n)).props(
@@ -298,7 +298,7 @@ def _files_strip(user: User, page) -> None:
 
 def _format_help() -> ui.dialog:
     with ui.dialog() as dialog, ui.card().classes("w-full max-w-lg"):
-        ui.label(t("page_format_help_title")).classes("text-h6")
+        heading(t("page_format_help_title"))
         page_markdown(t("page_format_help_body"))
         with ui.row().classes("w-full justify-end"):
             ui.button(t("close"), on_click=dialog.close).props("flat")
@@ -386,7 +386,7 @@ async def _show_editor(user: User, page=None, on_saved=None):
             ui.button(t("save"), icon="save", on_click=do_save).props("color=primary").mark("page-save")
 
         slug_warning = ui.label(t("page_slug_warning")).classes(
-            "text-caption text-orange-10").mark("page-slug-warning")
+            "text-caption text-warning").mark("page-slug-warning")
 
         def warn_on_rename():
             slug_warning.set_visibility(

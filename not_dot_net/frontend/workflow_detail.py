@@ -28,11 +28,14 @@ from not_dot_net.backend.workflow_service import (
     submit_step,
 )
 from not_dot_net.config import dashboard_config
-from not_dot_net.frontend.i18n import apply_client_locale, format_datetime, get_locale, t
+from not_dot_net.frontend.i18n import apply_client_locale, format_datetime, get_locale, labelled, t
 from not_dot_net.frontend.bookings import open_booking_for
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.step_uploads import make_upload_handler
 from not_dot_net.frontend.widgets import confirm_dialog, show_password_once
+from not_dot_net.frontend.error_page import error_message
+from not_dot_net.frontend.leaving import leave_to, nothing_unsaved, show_message_left
+from not_dot_net.frontend.theme import PAGE_TIMEOUT_S, heading, set_page_title
 from not_dot_net.frontend.workflow_step import (
     event_label,
     render_approval,
@@ -47,7 +50,7 @@ _log = logging.getLogger(__name__)
 
 
 def setup():
-    @ui.page("/workflow/request/{request_id}")
+    @ui.page("/workflow/request/{request_id}", response_timeout=PAGE_TIMEOUT_S)
     async def detail_page(
         request_id: str,
         user: Optional[User] = Depends(current_active_user_optional),
@@ -83,14 +86,18 @@ def setup():
         age = compute_step_age_days(events, req.current_step)
         actor_names = await resolve_actor_names([ev.actor_id for ev in events])
 
-        ui.colors(primary="#0F52AC")
         with ui.header().classes("row items-center px-4").style(
             "background-color: #0F52AC"
         ):
             ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
+            f'aria-label="{t("back_to_dashboard")}"'
+        ).props(
                 "flat color=white"
             )
             ui.label(t("app_name")).classes("text-h6 text-white text-weight-light")
+
+        show_message_left()
+        set_page_title(f"{wf.label} — {request_display_name(req)}")
 
         with ui.column().classes("w-full max-w-3xl mx-auto pa-6"):
             _render_header(req, wf, age, dash_cfg, actor_names, user,
@@ -148,14 +155,13 @@ def setup():
                                 except Exception as e:
                                     notify_error(e)
                                     return
-                                ui.notify(t("notification_resent"), color="positive")
-                                ui.navigate.to(f"/workflow/request/{request_id}")
+                                leave_to(f"/workflow/request/{request_id}", t("notification_resent"))
 
                             ui.button(
                                 t("resend_notification"), icon="send",
                                 on_click=handle_resend,
                             ).props("flat color=primary size=sm")
-                            ui.label(f"→ {req.target_email}").classes("text-xs text-grey")
+                            ui.label(f"→ {req.target_email}").classes("text-xs text-grey-8")
 
 
 async def _render_failed_effects(req, user, request_id: str) -> None:
@@ -185,11 +191,10 @@ async def _render_failed_effects(req, user, request_id: str) -> None:
             except Exception as e:
                 notify_error(e)
                 return
-            ui.notify(
-                t("ad_effects_retried", ok=ok, failed=failed),
+            leave_to(
+                f"/workflow/request/{request_id}", t("ad_effects_retried", ok=ok, failed=failed),
                 color="positive" if not failed else "warning",
             )
-            ui.navigate.to(f"/workflow/request/{request_id}")
 
         await prompt_ad_credentials(user, _run)
 
@@ -210,17 +215,16 @@ async def _render_failed_effects(req, user, request_id: str) -> None:
 
 
 def _render_not_found():
-    ui.colors(primary="#0F52AC")
     with ui.header().classes("row items-center px-4").style(
         "background-color: #0F52AC"
     ):
         ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
+            f'aria-label="{t("back_to_dashboard")}"'
+        ).props(
             "flat color=white"
         )
         ui.label(t("app_name")).classes("text-h6 text-white text-weight-light")
-    with ui.column().classes("absolute-center items-center"):
-        ui.icon("error", size="xl", color="negative")
-        ui.label(t("page_not_found")).classes("text-h6")
+    error_message(t("page_not_found"))
 
 
 async def _booking_choice(req, user) -> dict | None:
@@ -237,10 +241,10 @@ def _render_header(req, wf, age_days, dash_cfg, actor_names, user, book_choice=N
 
     with ui.row().classes("w-full items-start justify-between"):
         with ui.column().classes("gap-0"):
-            ui.label(f"{wf.label} — {target}").classes("text-h5 text-weight-light")
+            heading(f"{wf.label} — {target}", "text-h5 text-weight-light", level=1)
             date_str = format_datetime(req.created_at, "%Y-%m-%d")
-            ui.label(f"{t('requested_by')}: {creator_name} · {date_str}").classes(
-                "text-sm text-grey"
+            ui.label(labelled(t('requested_by'), f"{creator_name} · {date_str}")).classes(
+                "text-sm text-grey-8"
             )
         with ui.row().classes("items-center gap-2"):
             render_status_badge(req.status)
@@ -253,8 +257,7 @@ def _render_header(req, wf, age_days, dash_cfg, actor_names, user, book_choice=N
                         except Exception as e:
                             notify_error(e)
                             return
-                        ui.notify(t("request_cancelled"), color="positive")
-                        ui.navigate.to(f"/workflow/request/{req.id}")
+                        leave_to(f"/workflow/request/{req.id}", t("request_cancelled"))
 
                     # Labelled "withdraw", not "cancel": every other `cancel` in
                     # the UI dismisses a dialog, and this one is irreversible.
@@ -299,8 +302,7 @@ def _confirm_delete(req, user):
                 notify_error(e)
                 return
             dlg.close()
-            ui.notify(t("request_deleted"), color="positive")
-            ui.navigate.to("/")
+            leave_to("/", t("request_deleted"))
 
         with ui.row():
             ui.button(t("delete"), icon="delete_forever", on_click=handle_delete).props(
@@ -328,7 +330,7 @@ def _render_timeline(events, actor_names, field_labels, wf):
                 ts = format_datetime(ev.created_at)
                 actor = (t("by_the_system") if ev.action == "expire"
                          else actor_names.get(ev.actor_id, t("via_token") if ev.actor_id is None else ""))
-                ui.label(ts).classes("text-[11px] text-grey")
+                ui.label(ts).classes("text-[11px] text-grey-8")
                 ui.label(f"{actor} — {event_label(wf, ev.step_key, ev.action)}").classes("font-semibold text-sm")
 
                 if ev.comment:
@@ -343,7 +345,7 @@ def _render_timeline(events, actor_names, field_labels, wf):
                         for k, v in ev.data_snapshot.items():
                             if v:
                                 label = field_labels.get(k, k)
-                                ui.label(f"{label}: {v}").classes("text-xs text-grey-8")
+                                ui.label(labelled(label, v)).classes("text-xs text-grey-8")
 
 
 def _is_purged(f) -> bool:
@@ -354,7 +356,7 @@ def _is_purged(f) -> bool:
 def _render_file_download(f, field_label, user):
     if _is_purged(f):
         with ui.row().classes("items-center gap-1"):
-            ui.label(f"{field_label}: {f.filename} — {t('file_purged')}").classes("text-xs text-grey-8")
+            ui.label(labelled(field_label, f"{f.filename} — {t('file_purged')}")).classes("text-xs text-grey-8")
         return
     if f.encrypted_file_id:
         async def download(fid=f.encrypted_file_id):
@@ -384,7 +386,7 @@ def _render_file_download(f, field_label, user):
                 _log.error("Workflow file missing on disk: %s", path)
                 ui.notify(t("download_failed_missing"), color="negative")
     with ui.row().classes("items-center gap-1"):
-        ui.label(f"{field_label}:").classes("text-xs text-grey-8")
+        ui.label(labelled(field_label)).classes("text-xs text-grey-8")
         ui.button(f"📎 {f.filename}", on_click=download).props("flat dense size=sm")
 
 
@@ -396,7 +398,7 @@ def _render_field_group(group, field_labels, user):
     label = field_labels.get(group.field_name, group.field_name)
     with ui.row().classes("items-center gap-2"):
         _render_file_download(group.current, label, user)
-        ui.label(_format_ts(group.current.uploaded_at)).classes("text-xs text-grey")
+        ui.label(_format_ts(group.current.uploaded_at)).classes("text-xs text-grey-8")
     if group.previous:
         with ui.expansion(
             t("previous_versions").format(count=len(group.previous))
@@ -404,7 +406,7 @@ def _render_field_group(group, field_labels, user):
             for f in group.previous:
                 with ui.row().classes("items-center gap-2 ml-4"):
                     _render_file_download(f, label, user)
-                    ui.label(_format_ts(f.uploaded_at)).classes("text-xs text-grey")
+                    ui.label(_format_ts(f.uploaded_at)).classes("text-xs text-grey-8")
 
 
 def _render_files_section(files, field_order, field_labels, user):
@@ -420,7 +422,7 @@ def _render_files_section(files, field_order, field_labels, user):
         "background: #f8f9fa; border: 1px solid #e0e0e0;"
     ):
         ui.label(t("uploaded_files")).classes(
-            "text-xs text-grey uppercase tracking-wide mb-2"
+            "text-xs text-grey-8 uppercase tracking-wide mb-2"
         )
         rendered = set()
         for key in field_order:
@@ -431,18 +433,37 @@ def _render_files_section(files, field_order, field_labels, user):
             rendered.add(key)
         orphans = [g for key, g in groups.items() if key not in rendered]
         if orphans:
-            ui.label(t("other_files")).classes("text-xs text-grey mt-2")
+            ui.label(t("other_files")).classes("text-xs text-grey-8 mt-2")
             for group in orphans:
                 _render_field_group(group, field_labels, user)
 
 
-async def next_destination(user, request_id) -> str:
-    """Where to go once the user has acted: the same request while it still
-    waits on them, else their oldest pending one, else the dashboard."""
+async def _next_pending(user, request_id):
+    """What to show once the user has acted: the same request while it still
+    waits on them, else their oldest pending one, else None (the dashboard)."""
     pending = sorted(await list_actionable(user), key=lambda r: r.created_at)
-    if any(str(r.id) == str(request_id) for r in pending):
-        return f"/workflow/request/{request_id}"
-    return f"/workflow/request/{pending[0].id}" if pending else "/"
+    same = next((r for r in pending if str(r.id) == str(request_id)), None)
+    return same or (pending[0] if pending else None)
+
+
+def _destination(upcoming) -> str:
+    return f"/workflow/request/{upcoming.id}" if upcoming else "/"
+
+
+async def next_destination(user, request_id) -> str:
+    return _destination(await _next_pending(user, request_id))
+
+
+def _leave_done(req, action: str, upcoming) -> None:
+    """The next page looks just like this one: say what was done, and whose request comes now."""
+    message = t("decision_done", name=request_display_name(req), action=t(f"did_{action}"))
+    if upcoming is not None and upcoming.id != req.id:
+        message += " " + t("decision_next", name=request_display_name(upcoming))
+    leave_to(_destination(upcoming), message)
+
+
+async def _move_on(user, req, action: str) -> None:
+    _leave_done(req, action, await _next_pending(user, req.id))
 
 
 async def _render_action_panel(container, user, req, step_config, wf, request_id_str):
@@ -450,77 +471,29 @@ async def _render_action_panel(container, user, req, step_config, wf, request_id
         "background: #f8f9fa; border: 1px solid #e0e0e0;"
     ):
         ui.label(t("take_action")).classes(
-            "text-xs text-grey uppercase tracking-wide mb-2"
+            "text-xs text-grey-8 uppercase tracking-wide mb-2"
         )
 
         if step_config.type == "approval":
             from not_dot_net.backend.workflow_effects import AdCredentialsRequired
             from not_dot_net.frontend.ad_credentials import prompt_ad_credentials
 
-            async def handle_approve(comment):
-                try:
-                    await submit_step(req.id, user.id, "approve", comment=comment, actor_user=user)
-                except AdCredentialsRequired:
-                    async def _retry_approve(bu, bp):
-                        try:
-                            await submit_step(req.id, user.id, "approve", comment=comment, actor_user=user, ad_creds=(bu, bp))
-                        except Exception as e:
-                            notify_error(e)
-                            return
-                        ui.notify(t("step_submitted"), color="positive")
-                        ui.navigate.to(await next_destination(user, req.id))
-                    await prompt_ad_credentials(user, _retry_approve)
-                    return
-                except Exception as e:
-                    notify_error(e)
-                    return
-                ui.notify(t("step_submitted"), color="positive")
-                ui.navigate.to(await next_destination(user, req.id))
+            def decide(action):
+                async def submit(comment, ad_creds=None):
+                    try:
+                        await submit_step(req.id, user.id, action, comment=comment, actor_user=user, ad_creds=ad_creds)
+                    except AdCredentialsRequired:
+                        await prompt_ad_credentials(user, lambda bu, bp: submit(comment, (bu, bp)))
+                    except Exception as e:
+                        notify_error(e)
+                    else:
+                        await _move_on(user, req, action)
+                return submit
 
-            async def handle_reject(comment):
-                try:
-                    await submit_step(req.id, user.id, "reject", comment=comment, actor_user=user)
-                except AdCredentialsRequired:
-                    async def _retry_reject(bu, bp):
-                        try:
-                            await submit_step(req.id, user.id, "reject", comment=comment, actor_user=user, ad_creds=(bu, bp))
-                        except Exception as e:
-                            notify_error(e)
-                            return
-                        ui.notify(t("step_submitted"), color="positive")
-                        ui.navigate.to(await next_destination(user, req.id))
-                    await prompt_ad_credentials(user, _retry_reject)
-                    return
-                except Exception as e:
-                    notify_error(e)
-                    return
-                ui.notify(t("step_submitted"), color="positive")
-                ui.navigate.to(await next_destination(user, req.id))
-
-            async def handle_corrections(comment):
-                try:
-                    await submit_step(req.id, user.id, "request_corrections", comment=comment, actor_user=user)
-                except AdCredentialsRequired:
-                    async def _retry_corrections(bu, bp):
-                        try:
-                            await submit_step(req.id, user.id, "request_corrections", comment=comment, actor_user=user, ad_creds=(bu, bp))
-                        except Exception as e:
-                            notify_error(e)
-                            return
-                        ui.notify(t("corrections_requested"), color="positive")
-                        ui.navigate.to(await next_destination(user, req.id))
-                    await prompt_ad_credentials(user, _retry_corrections)
-                    return
-                except Exception as e:
-                    notify_error(e)
-                    return
-                ui.notify(t("corrections_requested"), color="positive")
-                ui.navigate.to(await next_destination(user, req.id))
-
-            corrections_fn = handle_corrections if step_config.corrections_target else None
+            corrections_fn = decide("request_corrections") if step_config.corrections_target else None
 
             display_data = await resolve_display_values(wf, req.data, get_locale())
-            render_approval(display_data, wf, step_config, handle_approve, handle_reject, corrections_fn)
+            render_approval(display_data, wf, step_config, decide("approve"), decide("reject"), corrections_fn)
 
         elif step_config.type == "ad_account_creation":
             async def handle_ad_submit(action, data):
@@ -541,14 +514,13 @@ async def _render_action_panel(container, user, req, step_config, wf, request_id
                         if ad_res.group_failures:
                             failed = ", ".join(ad_res.group_failures)
                             ui.notify(t("group_add_failures", groups=failed), type="warning")
-                        destination = await next_destination(user, req.id)
+                        upcoming = await _next_pending(user, req.id)
                         show_password_once(
                             ad_res.initial_password,
-                            on_close=lambda: ui.navigate.to(destination),
+                            on_close=lambda: _leave_done(req, action, upcoming),
                         )
                     else:
-                        ui.notify(t("step_submitted"), color="positive")
-                        ui.navigate.to(await next_destination(user, req.id))
+                        await _move_on(user, req, action)
 
                 await prompt_ad_credentials(user, _on_bind)
 
@@ -561,8 +533,7 @@ async def _render_action_panel(container, user, req, step_config, wf, request_id
                 except Exception as e:
                     notify_error(e)
                     return
-                ui.notify(t("step_submitted"), color="positive")
-                ui.navigate.to(await next_destination(user, req.id))
+                await _move_on(user, req, "submit")
 
             async def handle_save_draft(data):
                 try:
@@ -570,6 +541,7 @@ async def _render_action_panel(container, user, req, step_config, wf, request_id
                 except Exception as e:
                     notify_error(e)
                     return
+                nothing_unsaved()
                 ui.notify(t("draft_saved"), color="positive")
 
             async def user_can_still_act() -> bool:

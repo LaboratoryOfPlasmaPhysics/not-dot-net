@@ -8,7 +8,7 @@ from not_dot_net.backend.email_templates import (
     MailTemplatesConfig, mail_templates_config, _render, COMMON_VARIABLES, save_mail_templates,
 )
 from not_dot_net.frontend.errors import notify_error
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.i18n import labelled, t
 
 
 async def render(user) -> None:
@@ -19,15 +19,15 @@ async def render(user) -> None:
     for ev in EMAIL_EVENTS:
         groups.setdefault(ev.group, []).append(ev)
 
-    ui.label(t("email_templates_help")).classes("text-sm text-grey mb-2")
+    ui.label(t("email_templates_help")).classes("text-sm text-grey-8 mb-2")
 
     with ui.expansion(t("email_layout"), icon="dashboard_customize").classes("w-full"):
         _layout_editor(cfg, user)
 
     for group, events in groups.items():
-        ui.label(group).classes("text-weight-bold mt-2")
+        ui.label(t(f"mail_group_{group.lower()}")).classes("text-weight-bold mt-2")
         for ev in events:
-            with ui.expansion(ev.label, icon="mail").classes("w-full"):
+            with ui.expansion(t(f"mail_event_{ev.key}"), icon="mail").classes("w-full"):
                 _event_editor(cfg, ev, user)
 
 
@@ -43,7 +43,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
         .style("min-height:0")
     subject_fr = ui.input(t("subject_fr"), value=tmpl.subject_fr).props("stack-label") \
         .classes("w-full").mark(f"{ev.key}-subject_fr")
-    ui.label(t("body_fr_help")).classes("text-xs text-grey")
+    ui.label(t("body_fr_help")).classes("text-xs text-grey-8")
     body_fr = ui.codemirror(value=tmpl.body_fr, language="html").classes("w-full grow") \
         .style("min-height:0").mark(f"{ev.key}-body_fr")
 
@@ -51,8 +51,8 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
         return EmailTemplate(subject=subject.value, body=body.value,
                              subject_fr=subject_fr.value, body_fr=body_fr.value)
     variables = COMMON_VARIABLES + [v for v in ev.variables if v not in COMMON_VARIABLES]
-    ui.label(t("available_variables") + ": " + ", ".join(f"{{{{ {v} }}}}" for v in variables)) \
-        .classes("text-xs text-grey")
+    ui.label(labelled(t("available_variables"), ", ".join(f"{{{{ {v} }}}}" for v in variables))) \
+        .classes("text-xs text-grey-8")
     preview = ui.html().classes("w-full border q-pa-sm")
 
     def do_preview():
@@ -92,7 +92,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
 
 
 def _layout_editor(cfg: MailTemplatesConfig, user) -> None:
-    ui.label(t("email_layout_help")).classes("text-xs text-grey")
+    ui.label(t("email_layout_help")).classes("text-xs text-grey-8")
     layout = ui.codemirror(value=cfg.layout or DEFAULT_LAYOUT, language="html") \
         .classes("w-full grow").style("min-height:0")
     preview = ui.html().classes("w-full border q-pa-sm")

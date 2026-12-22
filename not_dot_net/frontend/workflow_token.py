@@ -22,11 +22,13 @@ from not_dot_net.backend.db import User, session_scope
 from not_dot_net.backend.email_templates import render_email
 from not_dot_net.backend.mail import send_mail
 from not_dot_net.config import org_config
-from not_dot_net.frontend.i18n import apply_client_locale, get_locale, t
+from not_dot_net.frontend.i18n import apply_client_locale, get_locale, labelled, t
 from not_dot_net.frontend.public_page import public_header
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.step_uploads import make_upload_handler
 from not_dot_net.frontend.workflow_step import render_step_form
+from not_dot_net.frontend.leaving import nothing_unsaved
+from not_dot_net.frontend.theme import PAGE_TIMEOUT_S, heading, set_page_title
 
 
 
@@ -58,6 +60,7 @@ def _make_save_draft_handler(request_id, token: str):
         except Exception as exc:
             notify_error(exc)
             return
+        nothing_unsaved()
         ui.notify(t("draft_saved"), color="positive")
 
     return handle_save_draft
@@ -114,7 +117,7 @@ def _intro(req, requester: str | None) -> None:
 
 
 def setup():
-    @ui.page("/workflow/token/{token}")
+    @ui.page("/workflow/token/{token}", response_timeout=PAGE_TIMEOUT_S)
     async def token_page(token: str):
         apply_client_locale()
         public_header(home_button=False)
@@ -123,8 +126,8 @@ def setup():
         if req is None:
             with ui.column().classes("absolute-center items-center gap-2 text-center"):
                 ui.icon("error", size="xl", color="negative")
-                ui.label(t("token_expired")).classes("text-h6")
-                ui.label(t("token_expired_help")).classes("text-sm text-grey")
+                heading(t("token_expired"))
+                ui.label(t("token_expired_help")).classes("text-sm text-grey-8")
             return
 
         cfg = (await workflows_config.get()).localized(get_locale())
@@ -138,8 +141,9 @@ def setup():
             ui.label(t("token_expired"))
             return
 
+        set_page_title(wf.label)
         with ui.column().classes("max-w-2xl mx-auto p-6"):
-            ui.label(wf.label).classes("text-h5 mb-2")
+            heading(wf.label, "text-h5 mb-2", level=1)
 
             container = ui.column().classes("w-full")
 
@@ -195,7 +199,7 @@ def setup():
                 )
                 if instructions:
                     with ui.card().classes("w-full mb-4 bg-blue-50"):
-                        ui.label(t("required_documents") + ":").classes("font-bold text-sm")
+                        ui.label(labelled(t("required_documents"))).classes("font-bold text-sm")
                         for doc in instructions:
                             ui.label(f"• {doc}").classes("text-sm")
 
@@ -214,10 +218,11 @@ def setup():
                 wf_cfg_form = await workflows_config.get()
 
                 def _show_submitted():
+                    nothing_unsaved()
                     cont.clear()
                     with cont:
                         ui.icon("check_circle", size="xl", color="positive")
-                        ui.label(t("token_done_title")).classes("text-h6")
+                        heading(t("token_done_title"))
                         ui.label(t("token_done_help")).classes("text-grey-8")
 
                 handle_submit = _make_submit_handler(
@@ -240,7 +245,7 @@ def setup():
                 if await is_locked_out(req.id):
                     _intro(req, requester)
                     ui.label(t("too_many_attempts")).classes("text-negative")
-                    ui.label(t("too_many_attempts_help")).classes("text-sm text-grey")
+                    ui.label(t("too_many_attempts_help")).classes("text-sm text-grey-8")
                 elif await _verified_in_this_browser(req.id, token):
                     await _render_form(container, req, token, step_config, wf)
                 elif await has_valid_code(req.id):

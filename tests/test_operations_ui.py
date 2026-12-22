@@ -27,7 +27,7 @@ async def test_panel_links_each_failed_ad_step_to_its_request(user: UiUser):
     requester = await _create_user(email="ops-ui@test.com")
     req = await create_request(
         workflow_type="vpn_access", created_by=requester.id,
-        data={"target_name": "Anna Müller", "target_email": "anna@x"}, actor=SYSTEM_ACTOR,
+        data={"target_name": "Anna Müller", "target_email": "anna@test.com"}, actor=SYSTEM_ACTOR,
     )
     await enqueue_failed_effect(
         request_id=req.id, step_key="approval", action="approve",

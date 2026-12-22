@@ -93,7 +93,7 @@ async def test_a_returning_persons_email_is_suggested_and_linked(user: User):
         await render(actor)
 
     await user.open("/_nr_returning")
-    user.find(kind=ui.card).click()
+    user.find(marker="open-request-onboarding").click()
     await user.should_see(t("contact_email"))
 
     email_input = user.find(t("contact_email"), kind=ui.input).elements.pop()
@@ -138,12 +138,12 @@ async def test_collapsing_the_card_keeps_typed_data(user: User, admin_user):
         await render(admin_user)
 
     await user.open("/_nr_collapse")
-    user.find(kind=ui.card).click()
+    user.find(marker="open-request-trip").click()
     await user.should_see("Destination")
     user.find("Destination").type("Kyoto")
 
-    user.find(kind=ui.card).click()  # collapse
+    user.find(marker="open-request-trip").click()  # collapse
     await asyncio.sleep(0.05)
-    user.find(kind=ui.card).click()  # reopen
+    user.find(marker="open-request-trip").click()  # reopen
     await asyncio.sleep(0.05)
     assert next(iter(user.find("Destination").elements)).value == "Kyoto"

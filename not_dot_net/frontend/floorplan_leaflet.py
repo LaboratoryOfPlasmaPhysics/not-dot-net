@@ -40,7 +40,8 @@ class FloorPlanLeaflet(
         self._props["mode"] = mode
         self._props["visibleKinds"] = visible_kinds if visible_kinds is not None else list(ALL_KINDS)
         self._props["editingPointId"] = None
-        self.style("height: 70vh")
+        # The frame has the plan's own shape: a fixed height left a phone with mostly empty grey.
+        self.style(f"aspect-ratio: {width_px} / {height_px}; min-height: 240px; max-height: 70vh")
 
     def set_points(self, points: list[dict]) -> None:
         self._props["points"] = points

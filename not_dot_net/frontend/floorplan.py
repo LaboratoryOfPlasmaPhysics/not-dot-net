@@ -25,9 +25,10 @@ from not_dot_net.backend.floorplan_service import (
 )
 from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.frontend.floorplan_leaflet import FloorPlanLeaflet
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.i18n import labelled, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.widgets import as_date_range, confirm_dialog, one_at_a_time
+from not_dot_net.frontend.theme import heading
 
 _KIND_COLOR = {
     "room": "#1976d2",
@@ -179,7 +180,7 @@ async def _render_floorplan(container, user: User):
 
     with container:
         if not plans:
-            ui.label(t("floorplan_none")).classes("text-grey")
+            ui.label(t("floorplan_none")).classes("text-grey-8")
             if is_admin:
                 ui.button(
                     t("floorplan_add"), icon="add",
@@ -201,7 +202,7 @@ async def _render_floorplan(container, user: User):
             tabs.value = str(state["selected"].id)
         else:
             # With no switcher the name was shown nowhere, next to a Delete button (UX-18).
-            ui.label(plans[0].name).classes("text-h6 mb-1").mark("floorplan-name")
+            heading(plans[0].name, "text-h6 mb-1").mark("floorplan-name")
 
         if is_admin:
             with ui.row().classes("gap-2 mb-2"):
@@ -227,6 +228,22 @@ async def _render_floorplan(container, user: User):
         await _render_plan_area(plan_area, state, user, is_admin)
 
 
+def _place_list(points, open_place) -> None:
+    """The plan's pins as buttons: the map itself can't be reached with a keyboard."""
+    kind_labels = _pin_kind_select_options()
+    with ui.expansion(t("floorplan_places"), icon="list", value=True).classes("w-full"):
+        for kind in PIN_KINDS:
+            places = sorted((p for p in points if p.kind == kind), key=lambda p: p.label.lower())
+            if not places:
+                continue
+            ui.label(kind_labels[kind]).classes("text-sm font-bold mt-2")
+            with ui.row().classes("gap-1"):
+                for point in places:
+                    ui.button(point.label, on_click=lambda p=point: open_place(p)).props(
+                        "outline dense no-caps color=primary padding='2px 10px'"
+                    ).mark("place")
+
+
 async def _render_plan_area(plan_area, state, user, is_admin):
     plan_area.clear()
     plan = state["selected"]
@@ -237,7 +254,7 @@ async def _render_plan_area(plan_area, state, user, is_admin):
 
     with plan_area:
         if not has_image:
-            ui.label(t("floorplan_none")).classes("text-grey")
+            ui.label(t("floorplan_none")).classes("text-grey-8")
             return
 
         # Container created before `leaflet` so its controls render above the
@@ -322,13 +339,17 @@ async def _render_plan_area(plan_area, state, user, is_admin):
                 polygon=vertices,
             )
 
-        async def on_pin_click(e):
-            hit = points_by_id.get(e.args["id"])
-            if hit is None:
-                return
-            state["highlight_id"] = hit.id
+        async def open_place(point):
+            state["highlight_id"] = point.id
             leaflet.set_points(_points_payload(points, state["highlight_id"]))
-            await _show_pin_actions(plan_area, state, user, is_admin, hit, leaflet=leaflet)
+            await _show_pin_actions(plan_area, state, user, is_admin, point, leaflet=leaflet)
+
+        async def on_pin_click(e):
+            if (hit := points_by_id.get(e.args["id"])) is not None:
+                await open_place(hit)
+
+        if points and editing_id is None:
+            _place_list(points, open_place)
 
         leaflet.on("image-click", on_image_click)
         leaflet.on("zone-drawn", on_zone_drawn)
@@ -337,7 +358,7 @@ async def _render_plan_area(plan_area, state, user, is_admin):
 
 async def _show_add_plan_dialog(container, user):
     with ui.dialog() as dialog, ui.card().classes("w-96"):
-        ui.label(t("floorplan_add")).classes("text-h6")
+        heading(t("floorplan_add"))
         name_input = ui.input(t("floorplan_name")).props("outlined dense").classes("w-full")
         state = {"content": None}
 
@@ -455,13 +476,13 @@ async def _show_pin_actions(plan_area, state, user, is_admin, point, leaflet=Non
     can_edit_shape = is_admin and point.polygon is not None and leaflet is not None
 
     with ui.dialog() as dialog, ui.card().classes("w-80"):
-        ui.label(point.label).classes("text-h6")
-        ui.label(t(f"kind_{point.kind}")).classes("text-sm text-grey")
+        heading(point.label)
+        ui.label(t(f"kind_{point.kind}")).classes("text-sm text-grey-8")
 
         if is_office:
             owner_names = await resolve_user_names([resource.owner_user_id])
             owner_label = owner_names.get(resource.owner_user_id, t("no_owner"))
-            ui.label(f"{t('resource_owner')}: {owner_label}").classes("text-sm")
+            ui.label(labelled(t('resource_owner'), owner_label)).classes("text-sm")
             await _render_office_availability_section(dialog, plan_area, state, user, is_admin, resource)
 
         with ui.row().classes("justify-end gap-2 mt-2"):
@@ -548,7 +569,7 @@ async def _render_office_availability_section(dialog, plan_area, state, user, is
                         "flat dense round size=xs color=negative"
                     ).tooltip(t("floorplan_revoke"))
     else:
-        ui.label(t("floorplan_availability_none")).classes("text-sm text-grey")
+        ui.label(t("floorplan_availability_none")).classes("text-sm text-grey-8")
 
     with ui.row().classes("gap-2 mt-2"):
         if can_offer:
@@ -573,7 +594,7 @@ async def _show_offer_dialog(parent_dialog, plan_area, state, user, is_admin, re
     default_range = {"from": str(today), "to": str(today + timedelta(days=14))}
 
     with ui.dialog() as dialog, ui.card().classes("w-80"):
-        ui.label(t("floorplan_offer_availability")).classes("text-h6")
+        heading(t("floorplan_offer_availability"))
         min_option = _qdate_option_date(today)
         date_picker = ui.date(default_range).props(
             f"range :options=\"date => date >= '{min_option}'\""
@@ -615,7 +636,7 @@ async def _show_office_book_dialog(parent_dialog, plan_area, state, user, is_adm
             window.start_date, date.today(), cfg.minimum_lead_days,
         )
         with ui.dialog() as dialog, ui.card().classes("w-80"):
-            ui.label(t("book")).classes("text-h6")
+            heading(t("book"))
             default_range = _clamp_range_to_window(None, earliest_start, window.end_date)
             min_option = _qdate_option_date(earliest_start)
             max_option = _qdate_option_date(window.end_date - timedelta(days=1))
@@ -651,7 +672,7 @@ async def _show_office_book_dialog(parent_dialog, plan_area, state, user, is_adm
         return
 
     with ui.dialog() as select_dialog, ui.card().classes("w-80"):
-        ui.label(t("floorplan_choose_window")).classes("text-h6")
+        heading(t("floorplan_choose_window"))
         options = {
             i: _format_booking_period(w.start_date, w.end_date) for i, w in enumerate(open_windows)
         }

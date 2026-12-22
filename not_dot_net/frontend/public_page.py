@@ -10,8 +10,10 @@ from not_dot_net.backend.page_files import page_file_path
 from not_dot_net.backend.page_service import MANAGE_PAGES, get_page
 from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.backend.users import current_active_user_optional
+from not_dot_net.frontend.error_page import error_message
 from not_dot_net.frontend.i18n import apply_client_locale, t
 from not_dot_net.frontend.page_content import page_markdown
+from not_dot_net.frontend.theme import heading, set_page_title
 
 
 page_files_router = APIRouter()
@@ -50,10 +52,10 @@ async def serve_page_file(slug: str, name: str, viewer=Depends(current_active_us
 def public_header(*, home_button: bool) -> None:
     """Lab colour, name and language switch for pages seen without logging in."""
     from not_dot_net.frontend.shell import language_toggle
-    ui.colors(primary="#0F52AC")
     with ui.header().classes("row items-center px-4 gap-2").style("background-color: #0F52AC"):
         if home_button:
-            ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props("flat color=white")
+            ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
+                f'flat color=white aria-label="{t("back_to_dashboard")}"')
         ui.label(t("app_name")).classes("text-h6 text-white text-weight-light")
         ui.space()
         language_toggle()
@@ -72,17 +74,16 @@ def setup():
         public_header(home_button=True)
 
         if page is None:
-            with ui.column().classes("absolute-center items-center"):
-                ui.icon("error", size="xl", color="negative")
-                ui.label(t("page_not_found")).classes("text-h6")
+            error_message(t("page_not_found"))
             return
+        set_page_title(page.title)
 
         with ui.column().classes("w-full max-w-3xl mx-auto pa-6"):
-            ui.label(page.title).classes("text-h4 text-weight-light mb-4").style(
+            heading(page.title, "text-h4 text-weight-light mb-4", level=1).style(
                 "color: #0F52AC"
             )
             if not page.published:
                 ui.label(t("page_draft_banner")).classes(
-                    "w-full q-pa-sm q-mb-md text-weight-medium bg-orange-2 text-orange-10 rounded-borders"
+                    "w-full q-pa-sm q-mb-md text-weight-medium bg-orange-2 text-warning rounded-borders"
                 )
             page_markdown(page.content)

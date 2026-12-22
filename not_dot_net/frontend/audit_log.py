@@ -181,7 +181,7 @@ def _flatten_metadata(metadata: dict | None, prefix: str = "") -> list[tuple[str
 def _metadata_detail_html(metadata: dict | None) -> str:
     items = _flatten_metadata(metadata)
     if not items:
-        return '<div class="text-grey">—</div>'
+        return '<div class="text-grey-8">—</div>'
 
     rows = []
     for key, value in items:
@@ -266,8 +266,6 @@ async def _render_log(
         severity_counts[sev] += 1
 
     with container:
-        ui.label(t("audit_log")).classes("text-h6 mb-2")
-
         with ui.row().classes("items-end gap-2 mb-3"):
             period_select = ui.select(
                 options=period_options,
@@ -276,10 +274,10 @@ async def _render_log(
             ).props("outlined dense").classes("min-w-[160px]")
 
             cat_select = ui.select(
-                options=[""] + CATEGORIES,
+                options={"": t("all"), **{c: c for c in CATEGORIES}},
                 value=category or "",
                 label=t("category"),
-            ).props("outlined dense clearable").classes("min-w-[150px]")
+            ).props("outlined dense").classes("min-w-[150px]")
 
             email_input = ui.input(
                 label=t("actor"),
@@ -355,7 +353,7 @@ async def _render_log(
                         )
 
         if not events:
-            ui.label(t("no_events")).classes("text-grey")
+            ui.label(t("no_events")).classes("text-grey-8")
             return
 
         columns = [
@@ -370,10 +368,10 @@ async def _render_log(
         rows = [_build_row(ev, sev, relative_time) for ev, sev in shown]
 
         if not rows:
-            ui.label(t("no_events")).classes("text-grey")
+            ui.label(t("no_events")).classes("text-grey-8")
             return
         if truncated:
-            ui.label(t("audit_truncated", count=AUDIT_PAGE)).classes("text-sm text-orange-9 mb-2")
+            ui.label(t("audit_truncated", count=AUDIT_PAGE)).classes("text-sm text-warning mb-2")
 
         with ui.row().classes("w-full items-start gap-3"):
             with ui.element("div").classes("flex-1 min-w-0"):
@@ -385,9 +383,9 @@ async def _render_log(
 
             with ui.card() as detail_panel:
                 detail_panel.classes("w-1/4 min-w-[300px] max-w-[440px] q-pa-md sticky top-4")
-                ui.label(t("audit_log")).classes("text-subtitle2 text-grey-7")
+                ui.label(t("audit_log")).classes("text-subtitle2 text-grey-8")
                 detail_content = ui.html(
-                    f'<div class="text-grey">{escape(t("select_audit_log"))}</div>'
+                    f'<div class="text-grey-8">{escape(t("select_audit_log"))}</div>'
                 ).classes("w-full")
                 detail_panel.set_visibility(False)
 
@@ -413,11 +411,11 @@ async def _render_log(
                 <q-td key="category" :props="props">
                     <q-badge
                         :color="
-                            props.row.category === 'auth' ? 'orange' :
+                            props.row.category === 'auth' ? 'warning' :
                             props.row.category === 'workflow' ? 'primary' :
-                            props.row.category === 'booking' ? 'teal' :
+                            props.row.category === 'booking' ? 'teal-8' :
                             props.row.category === 'resource' ? 'purple' :
-                            'grey'
+                            'grey-8'
                         "
                         :label="props.row.category"
                     />

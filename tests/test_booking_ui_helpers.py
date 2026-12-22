@@ -75,7 +75,7 @@ def test_status_color_maps_known_states():
     assert _status_color("out_of_service") == "negative"
     assert _status_color("ready") == "primary"
     # unknown falls back to grey
-    assert _status_color("nonsense") == "grey"
+    assert _status_color("nonsense") == "grey-8"
 
 
 def test_format_booking_period_shows_inclusive_last_day():

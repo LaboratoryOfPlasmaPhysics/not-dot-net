@@ -59,7 +59,7 @@ def test_card_falls_back_to_email_before_the_name_is_known():
 def test_completed_request_with_a_failed_ad_step_is_not_green():
     """I2: the person never got their VPN group, yet the badge said Completed."""
     label, color = _status_badge("completed", needs_action=True)
-    assert color == "orange-9" and "action" in label.lower()
+    assert color == "warning" and "action" in label.lower()
     assert _status_badge("completed", needs_action=False)[1] == "positive"
     assert _status_badge("rejected", needs_action=False)[1] == "negative"
     assert _status_badge("in_progress", needs_action=False)[1] == "primary"

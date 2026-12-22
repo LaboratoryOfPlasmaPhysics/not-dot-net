@@ -25,10 +25,19 @@ from not_dot_net.frontend.dashboard import render as render_dashboard
 from not_dot_net.frontend.user_management import render as render_user_management
 from not_dot_net.frontend.new_request import render as render_new_request
 from not_dot_net.frontend.i18n import SUPPORTED_LOCALES, apply_client_locale, get_locale, set_locale, t
+from not_dot_net.frontend.leaving import nothing_unsaved, show_message_left
+from not_dot_net.frontend.theme import PAGE_TIMEOUT_S, page_heading, set_page_title
 from not_dot_net.frontend.widgets import confirm_dialog
 
 logger = logging.getLogger("not_dot_net.shell")
 
+
+# The browser's Back and Forward buttons, sent to the server with the tab they lead to.
+HISTORY_EVENT = "ndn_history"
+_REPORT_HISTORY = (
+    "window.addEventListener('popstate', () =>"
+    f" emitEvent('{HISTORY_EVENT}', new URLSearchParams(window.location.search).get('tab') || ''))"
+)
 
 _GUEST_UUID = uuid.UUID("00000000-0000-0000-0000-000000000000")
 
@@ -114,7 +123,7 @@ async def _safe_problem_count() -> int:
 
 
 def setup():
-    @ui.page("/")
+    @ui.page("/", response_timeout=PAGE_TIMEOUT_S)
     async def main_page(
         user: Optional[User] = Depends(current_active_user_optional),
         tab: Optional[str] = None,
@@ -131,11 +140,12 @@ def setup():
         saved = app.storage.user.get("active_tab")
         initial = next((k for k in (tab, "pages" if page else None, saved) if k in keys), "dashboard")
 
-        ui.colors(primary="#0F52AC")
-        nav = _Navigation(allowed)
+        nav = _Navigation(allowed, initial)
         _header(nav, effective_user, logged_in)
         _drawer(nav)
         await _panels(nav, effective_user, {"person": person, "page": page}, initial)
+        nav.follow_history()
+        show_message_left()
         if logged_in:
             _badges(nav, effective_user)
         return None
@@ -144,8 +154,14 @@ def setup():
 class _Navigation:
     """The tab bar, the Admin menu and the panels share one state: the active key."""
 
-    def __init__(self, allowed: list[Destination]):
+    def __init__(self, allowed: list[Destination], initial: str):
         self.allowed = allowed
+        self._initial = initial
+        self._in_address = initial  # the tab the browser's address stands for
+        self._titles = {d.key: t(d.label_key) for d in allowed}
+        self._shown = initial
+        self._waiting = 0
+        self._set_title()
         self.refreshers: dict[str, Callable[[], Awaitable[None]]] = {}
         self._refreshing: set[str] = set()
         self.tabs: ui.tabs | None = None
@@ -162,9 +178,32 @@ class _Navigation:
         if self.drawer is not None:
             self.drawer.hide()
 
+    def show_waiting(self, count: int) -> None:
+        self._waiting = count
+        self._set_title()
+
+    def _set_title(self) -> None:
+        set_page_title(self._titles[self._shown], waiting=self._waiting)
+
+    def follow_history(self) -> None:
+        ui.run_javascript(_REPORT_HISTORY)
+        ui.on(HISTORY_EVENT, lambda e: self._went_back_to(e.args))
+
+    def _went_back_to(self, key: str) -> None:
+        self._in_address = key if key in self._titles else self._initial
+        self.go(self._in_address)
+
+    def _put_in_address(self, key: str) -> None:
+        if key != self._in_address:
+            self._in_address = key
+            ui.navigate.history.push(f"/?tab={key}")
+
     async def on_change(self, e) -> None:
         app.storage.user["active_tab"] = e.value
         self.mark_admin_place(e.value)
+        self._put_in_address(e.value)
+        self._shown = e.value
+        self._set_title()
         refresh = self.refreshers.get(e.value)
         if refresh is None or e.value in self._refreshing:
             return
@@ -241,6 +280,7 @@ def language_toggle() -> None:
 
     def switch(locale: str) -> None:
         set_locale(locale)
+        nothing_unsaved()
         ui.run_javascript("window.location.reload()")
 
     async def on_change(e):
@@ -297,6 +337,7 @@ async def _panels(nav: _Navigation, user, params: dict, initial: str) -> None:
     with ui.tab_panels(nav.tabs, value=initial).classes("w-full"):
         for d in nav.allowed:
             with ui.tab_panel(d.key):
+                page_heading(t(d.label_key))
                 result = d.render(user, params)
                 if inspect.isawaitable(result):
                     result = await result
@@ -329,8 +370,7 @@ def _badges(nav: _Navigation, user) -> None:
                 problems = await _safe_problem_count()
                 admin_badge.set_text(str(problems))
                 admin_badge.set_visibility(problems > 0)
-            title = f"({count}) {t('app_name')}" if count > 0 else t("app_name")
-            await ui.run_javascript(f"document.title = {title!r}")
+            nav.show_waiting(count)
         except (RuntimeError, TimeoutError):
             # Client vanished mid-update (disconnect, reload) — expected.
             pass

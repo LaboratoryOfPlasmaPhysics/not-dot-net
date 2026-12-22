@@ -14,9 +14,10 @@ from not_dot_net.backend.permissions import get_permissions
 from not_dot_net.backend.roles import roles_config
 from not_dot_net.backend.workflow_config import config_texts, workflows_config, WorkflowsConfig
 from not_dot_net.config import FieldConfig, FieldRef, NotificationRuleConfig, StepEffectConfig, WorkflowConfig, WorkflowStepConfig, resolve_field_ref
-from not_dot_net.frontend.i18n import SUPPORTED_LOCALES, t
+from not_dot_net.frontend.i18n import SUPPORTED_LOCALES, labelled, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.widgets import confirm_dialog
+from not_dot_net.frontend.theme import heading
 from not_dot_net.frontend.workflow_editor_options import (
     assignee_options,
     assignee_summary,
@@ -97,7 +98,7 @@ class WorkflowEditorDialog:
         self.dialog = ui.dialog().props("maximized persistent")
         with self.dialog, ui.card().classes("w-full h-full"):
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label(t("workflows_editor")).classes("text-h6")
+                heading(t("workflows_editor"))
                 with ui.row().classes("gap-1"):
                     ui.button(icon="translate", on_click=self.open_translations
                               ).props("flat dense").tooltip(t("workflow_translations")).mark("workflow-translations")
@@ -105,7 +106,7 @@ class WorkflowEditorDialog:
                               ).props("flat dense").tooltip(t("yaml_advanced"))
             self._body_container = ui.column().classes("w-full grow")
             with ui.row().classes("w-full justify-between items-center"):
-                self._warnings_label = ui.label("").classes("text-orange-10 text-sm")
+                self._warnings_label = ui.label("").classes("text-warning text-sm")
                 self._warnings_label.on("click", lambda e: self._show_warnings(self._current_warnings))
                 with ui.row():
                     ui.button(t("cancel"), on_click=self._on_cancel_click).props("flat")
@@ -113,7 +114,7 @@ class WorkflowEditorDialog:
                         t("confirm_reset_workflows"), self.reset,
                         confirm_label=t("reset_defaults"), confirm_icon="restart_alt",
                     )
-                    ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey")
+                    ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8")
                     self._save_button = ui.button(t("save"), on_click=self.save).props("color=primary")
                     with self._save_button:
                         self._save_dirty_badge = ui.badge(color="warning", text_color="white"
@@ -428,7 +429,7 @@ class WorkflowEditorDialog:
         self._detail_container.clear()
         with self._detail_container:
             if self.selected_workflow is None:
-                ui.label(t("no_workflow_selected")).classes("text-grey")
+                ui.label(t("no_workflow_selected")).classes("text-grey-8")
                 return
             wf = self.working_copy.workflows[self.selected_workflow]
             if self.selected_step is None:
@@ -448,7 +449,7 @@ class WorkflowEditorDialog:
     def _render_workflow_editor(self, wf_key: str, wf) -> None:
         from not_dot_net.frontend.widgets import keyed_chip_editor
 
-        ui.label(wf.label or wf_key).classes("text-h6")
+        heading(wf.label or wf_key)
 
         # --- Section 1: Basics (open by default) ---
         with ui.expansion(t("wf_section_basics"), value=True, icon="info").classes("w-full"):
@@ -490,7 +491,7 @@ class WorkflowEditorDialog:
     def _render_pipeline(self, wf_key: str, wf) -> None:
         from not_dot_net.config import step_display
         if not wf.steps:
-            ui.label(t("empty_steps")).classes("text-grey text-sm")
+            ui.label(t("empty_steps")).classes("text-grey-8 text-sm")
         last = len(wf.steps) - 1
         for idx, step in enumerate(wf.steps):
             card = ui.card().classes("w-full q-pa-sm cursor-pointer").props("flat bordered")
@@ -501,7 +502,7 @@ class WorkflowEditorDialog:
                     with ui.column().classes("grow gap-0"):
                         ui.label(step_display(step)).classes("text-subtitle2")
                         ui.label(assignee_summary(step, self._roles, self._permissions)
-                                 ).classes("text-grey text-xs")
+                                 ).classes("text-grey-8 text-xs")
                     step_warns = self.warnings_for(wf_key, step.key)
                     if step_warns:
                         ui.icon("warning", color="warning").tooltip("\n".join(step_warns))
@@ -537,7 +538,7 @@ class WorkflowEditorDialog:
         if not parts:
             parts.append(f"⚠ {t('pipeline_no_actions')}")
         with ui.row().classes("w-full q-pl-lg q-py-none"):
-            ui.label("    ".join(parts)).classes("text-grey text-xs")
+            ui.label("    ".join(parts)).classes("text-grey-8 text-xs")
 
     def _render_notification_table(self, wf_key: str, wf) -> None:
         step_keys = [s.key for s in wf.steps]
@@ -548,7 +549,7 @@ class WorkflowEditorDialog:
         recip_value_to_label = {o["value"]: o["label"] for o in recip_opts}
 
         if not wf.notifications:
-            ui.label(t("empty_notifications")).classes("text-grey text-sm")
+            ui.label(t("empty_notifications")).classes("text-grey-8 text-sm")
 
         for idx, rule in enumerate(wf.notifications):
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
@@ -600,7 +601,7 @@ class WorkflowEditorDialog:
         action_opts = {a: a for a in (step.actions or [])}
 
         if not step.effects:
-            ui.label(t("empty_effects")).classes("text-grey text-sm")
+            ui.label(t("empty_effects")).classes("text-grey-8 text-sm")
 
         for idx, effect in enumerate(step.effects):
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
@@ -628,7 +629,7 @@ class WorkflowEditorDialog:
                             self.set_effect_param(k, sk, i, "groups", list(e.value or []))
                     )
                 else:
-                    ui.label("—").classes("text-grey")
+                    ui.label("—").classes("text-grey-8")
 
                 ui.button(
                     icon="delete",
@@ -685,7 +686,7 @@ class WorkflowEditorDialog:
         with ui.row().classes("items-center gap-2"):
             ui.button(icon="arrow_back", on_click=lambda w=wf_key: self.select(w)
                       ).props("flat dense round").tooltip(t("back_to_workflow", name=wf.label or wf_key))
-            ui.label(step_display(step)).classes("text-h6")
+            heading(step_display(step))
 
         ui.input(t("step_label_field"), value=step.label,
                  on_change=lambda e, w=wf_key, k=step.key: self.set_step_field(w, k, "label", e.value)
@@ -742,7 +743,7 @@ class WorkflowEditorDialog:
             if len(sub_list) == 1:
                 only = sub_list[0]["value"]
                 with sub_select_container:
-                    ui.label(sub_list[0]["label"]).classes("text-grey")
+                    ui.label(sub_list[0]["label"]).classes("text-grey-8")
                 if apply:
                     self.set_step_assignee_from_picker(wf_key, step.key, only)
                 sub_select_holder["select"] = None
@@ -792,10 +793,10 @@ class WorkflowEditorDialog:
         # --- Fields panel (hidden for ad_account_creation) ---
         ui.label(t("fields")).classes("text-subtitle2 q-mt-md")
         if step.type == "ad_account_creation":
-            ui.label(t("ad_account_creation_fields_locked")).classes("text-grey italic")
+            ui.label(t("ad_account_creation_fields_locked")).classes("text-grey-8 italic")
         else:
             if not step.fields:
-                ui.label(t("empty_fields")).classes("text-grey text-sm")
+                ui.label(t("empty_fields")).classes("text-grey-8 text-sm")
 
             org_keys = [None, *self._vocab_keys]
             for idx, field in enumerate(step.fields):
@@ -900,7 +901,7 @@ class WorkflowEditorDialog:
                     value=current_key,
                     label=t("visible_when_checkbox"),
                 ).props("dense outlined stack-label").classes("grow")
-                ui.label("=").classes("text-grey")
+                ui.label("=").classes("text-grey-8")
                 val_select = ui.select(
                     [True, False],
                     value=current_val if isinstance(current_val, bool) else None,
@@ -921,7 +922,7 @@ class WorkflowEditorDialog:
             ui.badge(t("field_shared_badge", ref=ref.ref)).props("color=secondary")
             if resolved is not None:
                 ui.label(resolved.label or resolved.name).classes("grow")
-                ui.label(resolved.type).classes("text-grey text-xs")
+                ui.label(resolved.type).classes("text-grey-8 text-xs")
             else:
                 ui.label(t("field_ref_dangling", ref=ref.ref)).classes("text-negative grow")
             ui.button(t("field_edit_overrides"), icon="tune",
@@ -957,12 +958,12 @@ class WorkflowEditorDialog:
         defn = self._field_defs.get(ref.ref)
         dlg = ui.dialog()
         with dlg, ui.card().classes("w-full"):
-            ui.label(t("field_shared_badge", ref=ref.ref)).classes("text-h6")
+            heading(t("field_shared_badge", ref=ref.ref))
 
             def row(attr, widget_factory, base_value):
                 with ui.row().classes("w-full items-center gap-2"):
                     overridden = getattr(ref, attr) is not None
-                    sw = ui.switch(f"{t('field_override_toggle')}: {attr}", value=overridden)
+                    sw = ui.switch(labelled(t('field_override_toggle'), attr), value=overridden)
                     w = widget_factory(getattr(ref, attr) if overridden else base_value)
                     w.set_enabled(overridden)
 
@@ -1094,7 +1095,7 @@ class WorkflowEditorDialog:
         self._collect_widget_state()
         glossaries = self.working_copy.translations
         with ui.dialog() as dialog, ui.card().classes("w-full max-w-3xl"):
-            ui.label(t("workflow_translations")).classes("text-h6")
+            heading(t("workflow_translations"))
             ui.label(t("workflow_translations_help")).classes("text-sm text-grey-8")
             with ui.grid(columns=1 + len(SUPPORTED_LOCALES)).classes("w-full items-center gap-2"):
                 ui.label("")
@@ -1242,7 +1243,7 @@ class WorkflowEditorDialog:
     def _show_warnings(self, warnings: list[str]) -> None:
         dlg = ui.dialog()
         with dlg, ui.card():
-            ui.label(t("configuration_warnings")).classes("text-h6")
+            heading(t("configuration_warnings"))
             for w in warnings:
                 ui.label(f"• {w}")
             ui.button(t("close"), on_click=dlg.close).props("flat")

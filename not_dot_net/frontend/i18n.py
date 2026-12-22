@@ -8,6 +8,37 @@ logger = logging.getLogger(__name__)
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "en": {
+        # Errors, messages between pages, empty states
+        "error_page_title": "This page could not be shown",
+        "error_page_help": "Try again in a moment. If it happens again, tell the IT team.",
+        "end_before_start": "End date must be on or after start date",
+        "date_format_hint": "YYYY-MM-DD",
+        "decision_done": "{name}: {action}.",
+        "decision_next": "Next request: {name}.",
+        "document_required": "This document is required",
+        "edit_person": "Edit {name}",
+        "floorplan_places": "List of places",
+        "no_equipment": "No equipment to book yet.",
+        "no_equipment_match": "No equipment matches these filters.",
+        "no_software_note": "No software selected: you will get the machine with the system alone.",
+        "role_summary": "{label} ({key}) — users: {users}, permissions: {permissions}",
+        "mail_group_workflow": "Requests",
+        "mail_group_booking": "Bookings",
+        "mail_event_submit": "New request submitted",
+        "mail_event_step_assigned": "Step assigned",
+        "mail_event_approve": "Request approved",
+        "mail_event_reject": "Request rejected",
+        "mail_event_token_link": "Complete your information",
+        "mail_event_verification_code": "Verification code for the newcomer link",
+        "mail_event_corrections_with_link": "Corrections needed (with link)",
+        "mail_event_request_corrections": "Corrections needed",
+        "mail_event_complete": "Onboarding complete",
+        "mail_event_account_created": "Account created",
+        "mail_event_pending_digest": "Weekly reminder of pending requests",
+        "mail_event_booking_reminder": "Booking ending soon",
+        "mail_event_resource_status": "Resource status change",
+        "mail_event_booking_migrated": "Booking migrated to another resource",
+        "mail_event_resource_out_of_service": "Resource out of service",
         # Shell / nav
         "app_name": "LPP Intranet",
         "my_account": "My account",
@@ -150,7 +181,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "user_count": "Showing {shown} of {total}",
         "bulk_enable": "Enable in AD",
         "bulk_disable": "Disable in AD",
-        "confirm_bulk": "{action} for {n} selected user(s)? Provide AD admin credentials.",
+        "confirm_bulk": "{action} — selected users: {n}. Provide AD admin credentials.",
         "bulk_done": "{ok} updated, {failed} failed",
         "nothing_selected": "Select one or more rows first",
         "forbidden": "Forbidden",
@@ -215,7 +246,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "estimated_cost": "Estimated cost (€)",
         "additional_info": "Additional information",
         "invitation_or_program": "Invitation letter / conference program",
-        "mission_duration": "{days} day(s), {nights} night(s)",
+        "mission_duration": "Days: {days} · Nights: {nights}",
         "location_lookup_wait": "Please wait before choosing another destination.",
         "return_before_departure": "Return date must be on or after departure date",
         "departure_in_past": "Departure date cannot be in the past",
@@ -246,7 +277,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "file_purged": "deleted after the retention period",
         "did_save_draft": "saved a draft",
         "age_days": "{days}d",
-        "workflow_save_strands_requests": "Not saved: {count} request(s) in progress sit on steps this change removes ({steps}). Finish or cancel them first, or keep those steps.",
+        "workflow_save_strands_requests": "Not saved: requests in progress sit on steps this change removes ({steps}): {count}. Finish or cancel them first, or keep those steps.",
         "confirm_reject": "Reject this request? The requester will be notified with your comment.",
         "reject_reason_required": "A reason is required to reject: please fill in the comment.",
         "approved": "Approved",
@@ -257,7 +288,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "request_cancelled": "Request cancelled",
         "request_deleted": "Request deleted",
         "confirm_delete_request": "Permanently delete this request, its history and uploaded files? Audit log entries are kept.",
-        "comment": "Comment (optional)",
+        "comment": "Comment (required to reject)",
         "select_workflow": "What do you need?",
         "request_created": "Request created",
         "request_creation_failed": "Could not create request — please try again",
@@ -297,7 +328,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "too_many_attempts": "Too many attempts — wait for the current code to expire before requesting a new one",
         "invalid_date": "Invalid date — use YYYY-MM-DD",
         "invalid_webpage": "Invalid web address — use an http:// or https:// link",
-        "ad_effects_failed": "{count} Active Directory action(s) from this workflow did not go through",
+        "ad_effects_failed": "Active Directory actions of this workflow that did not go through: {count}",
         "ad_effects_retried": "{ok} succeeded, {failed} still failing",
         "retry": "Retry",
         "confirm": "Confirm",
@@ -318,7 +349,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ad_operation_failed": "The Active Directory operation failed — check your credentials and try again",
         "invalid_yaml": "Invalid YAML: {error}",
         "no_workflow_selected": "No workflow selected. Add one to begin.",
-        "warnings_count": "\u26a0 {count} issue(s) — click to view",
+        "warnings_count": "\u26a0 Issues: {count} — click to view",
         "add_notification_rule": "+ Add notification rule",
         "notification_event": "event",
         "notification_step": "step",
@@ -353,6 +384,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "pages_empty": "No pages yet",
         "months_short": "{n}mo",
         "years_short": "{n}y",
+        "years_short_one": "{n}y",
         "subject_fr": "Subject (French, after the English one)",
         "body_fr_help": "French text, sent below the English. Leave empty to send English only.",
         "service_name": "Name",
@@ -388,7 +420,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "confirm_cancel_booking": "Cancel this booking? The slot is released immediately.",
         "confirm_delete_role": "Delete the role '{key}'?",
         "role_deleted": "Role '{key}' deleted",
-        "role_delete_in_use": "Cannot delete role '{key}' — {count} user(s) assigned",
+        "role_delete_in_use": "Cannot delete role '{key}' — users who have it: {count}",
         "role_delete_is_default": "Cannot delete role '{key}' — it is the default role",
         "confirm_reset_defaults": "Reset every setting in this section to its default? Your saved values are lost.",
         "confirm_reset_workflows": "Reset ALL workflows to defaults? Every workflow, step and field you configured is lost.",
@@ -410,7 +442,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "file_missing": "file is missing on the server",
         "uploaded_files": "Uploaded files",
         "replace": "Replace",
-        "previous_versions": "{count} previous version(s)",
+        "previous_versions": "Previous versions: {count}",
         "other_files": "Other files",
         "target_person": "Target person",
         "all_types": "All types",
@@ -560,8 +592,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "os": "Operating system",
         "select_os": "Select an OS",
         "software": "Software",
-        "no_software_confirm": "No software selected — book the machine anyway?",
-        "book_anyway": "Book anyway",
         "manage_software": "OS & software",
         "add_os": "Add OS",
         "add_software": "Add software",
@@ -847,6 +877,36 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "reset_done": "Restored to default",
     },
     "fr": {
+        "error_page_title": "Cette page n'a pas pu s'afficher",
+        "error_page_help": "Réessayez dans un instant. Si cela se reproduit, prévenez l'équipe informatique.",
+        "end_before_start": "La date de fin doit être égale ou postérieure à la date de début",
+        "date_format_hint": "AAAA-MM-JJ",
+        "decision_done": "{name} : {action}.",
+        "decision_next": "Demande suivante : {name}.",
+        "document_required": "Ce document est obligatoire",
+        "edit_person": "Modifier {name}",
+        "floorplan_places": "Liste des lieux",
+        "no_equipment": "Aucun matériel à réserver pour l'instant.",
+        "no_equipment_match": "Aucun matériel ne correspond à ces filtres.",
+        "no_software_note": "Aucun logiciel choisi : la machine sera fournie avec le système seul.",
+        "role_summary": "{label} ({key}) — utilisateurs : {users}, permissions : {permissions}",
+        "mail_group_workflow": "Demandes",
+        "mail_group_booking": "Réservations",
+        "mail_event_submit": "Nouvelle demande envoyée",
+        "mail_event_step_assigned": "Étape attribuée",
+        "mail_event_approve": "Demande approuvée",
+        "mail_event_reject": "Demande rejetée",
+        "mail_event_token_link": "Lien pour compléter ses informations",
+        "mail_event_verification_code": "Code de vérification du lien nouvel arrivant",
+        "mail_event_corrections_with_link": "Corrections demandées (avec lien)",
+        "mail_event_request_corrections": "Corrections demandées",
+        "mail_event_complete": "Accueil terminé",
+        "mail_event_account_created": "Compte créé",
+        "mail_event_pending_digest": "Rappel hebdomadaire des demandes en attente",
+        "mail_event_booking_reminder": "Réservation bientôt terminée",
+        "mail_event_resource_status": "Changement d'état d'une ressource",
+        "mail_event_booking_migrated": "Réservation déplacée vers une autre ressource",
+        "mail_event_resource_out_of_service": "Ressource hors service",
         # Shell / nav
         "app_name": "LPP Intranet",
         "my_account": "Mon compte",
@@ -989,7 +1049,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "user_count": "Affichage de {shown} sur {total}",
         "bulk_enable": "Activer dans l'AD",
         "bulk_disable": "Désactiver dans l'AD",
-        "confirm_bulk": "{action} pour {n} utilisateur(s) sélectionné(s) ? Fournissez les identifiants AD admin.",
+        "confirm_bulk": "{action} — utilisateurs sélectionnés : {n}. Fournissez les identifiants AD admin.",
         "bulk_done": "{ok} mis à jour, {failed} en échec",
         "nothing_selected": "Sélectionnez d'abord au moins une ligne",
         "forbidden": "Interdit",
@@ -1054,7 +1114,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "estimated_cost": "Coût estimé (€)",
         "additional_info": "Informations complémentaires",
         "invitation_or_program": "Lettre d'invitation / Programme de la conférence",
-        "mission_duration": "{days} jour(s), {nights} nuit(s)",
+        "mission_duration": "Jours : {days} · Nuits : {nights}",
         "location_lookup_wait": "Veuillez patienter avant de choisir une autre destination.",
         "return_before_departure": "La date de retour doit être égale ou postérieure à la date de départ",
         "departure_in_past": "La date de départ ne peut pas être dans le passé",
@@ -1085,7 +1145,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "file_purged": "supprimé à la fin de la durée de conservation",
         "did_save_draft": "brouillon enregistré",
         "age_days": "{days} j",
-        "workflow_save_strands_requests": "Non enregistré : {count} demande(s) en cours sont sur des étapes que cette modification supprime ({steps}). Terminez-les ou annulez-les d'abord, ou conservez ces étapes.",
+        "workflow_save_strands_requests": "Non enregistré : des demandes en cours sont sur des étapes que cette modification supprime ({steps}) : {count}. Terminez-les ou annulez-les d'abord, ou conservez ces étapes.",
         "confirm_reject": "Rejeter cette demande ? Le demandeur sera notifié avec votre commentaire.",
         "reject_reason_required": "Un motif est requis pour rejeter : merci de remplir le commentaire.",
         "approved": "Approuvé",
@@ -1096,7 +1156,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "request_cancelled": "Demande annulée",
         "request_deleted": "Demande supprimée",
         "confirm_delete_request": "Supprimer définitivement cette demande, son historique et ses fichiers ? Les entrées du journal d'audit sont conservées.",
-        "comment": "Commentaire (optionnel)",
+        "comment": "Commentaire (obligatoire pour rejeter)",
         "select_workflow": "De quoi avez-vous besoin ?",
         "request_created": "Demande créée",
         "request_creation_failed": "Impossible de créer la demande — veuillez réessayer",
@@ -1121,7 +1181,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "code_sent_to": "Nous avons envoyé un code à 6 chiffres à {email}. Il peut mettre une minute à arriver.",
         "token_done_title": "Merci — vos informations ont été envoyées.",
         "token_done_help": "L'administration du laboratoire va les vérifier et vous écrira s'il manque quelque chose. Vous pouvez fermer cette page.",
-        "required_progress": "{done} élément(s) obligatoire(s) sur {total} rempli(s)",
+        "required_progress": "Éléments obligatoires remplis : {done} sur {total}",
         "still_missing": "Il manque encore",
         "pick_on_map": "Choisir sur une carte",
         "upload_hint": "{formats} — {max_size_mb} Mo au plus",
@@ -1136,8 +1196,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "too_many_attempts": "Trop de tentatives — attendez l'expiration du code actuel avant d'en demander un nouveau",
         "invalid_date": "Date invalide — utilisez AAAA-MM-JJ",
         "invalid_webpage": "Adresse web invalide — utilisez un lien http:// ou https://",
-        "ad_effects_failed": "{count} action(s) Active Directory de ce workflow n'ont pas abouti",
-        "ad_effects_retried": "{ok} réussie(s), {failed} toujours en échec",
+        "ad_effects_failed": "Actions Active Directory de ce workflow qui n'ont pas abouti : {count}",
+        "ad_effects_retried": "Réussies : {ok}, toujours en échec : {failed}",
         "retry": "Réessayer",
         "confirm": "Confirmer",
         "add_row": "+ Ajouter",
@@ -1157,7 +1217,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ad_operation_failed": "L'opération Active Directory a échoué — vérifiez vos identifiants et réessayez",
         "invalid_yaml": "YAML invalide : {error}",
         "no_workflow_selected": "Aucun workflow sélectionné. Ajoutez-en un pour commencer.",
-        "warnings_count": "\u26a0 {count} problème(s) — cliquez pour voir",
+        "warnings_count": "\u26a0 Problèmes : {count} — cliquez pour voir",
         "add_notification_rule": "+ Ajouter une règle de notification",
         "notification_event": "événement",
         "notification_step": "étape",
@@ -1191,7 +1251,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "upload_rejected": "Fichier refusé. Les fichiers doivent faire au plus {max_size_mb} Mo et être dans l'un de ces formats : {formats}.",
         "pages_empty": "Aucune page pour le moment",
         "months_short": "{n} mois",
-        "years_short": "{n} an(s)",
+        "years_short": "{n} ans",
+        "years_short_one": "{n} an",
         "subject_fr": "Objet (français, après l'anglais)",
         "body_fr_help": "Texte en français, envoyé sous l'anglais. Laissez vide pour n'envoyer que l'anglais.",
         "service_name": "Nom",
@@ -1227,7 +1288,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "confirm_cancel_booking": "Annuler cette réservation ? Le créneau est libéré immédiatement.",
         "confirm_delete_role": "Supprimer le rôle « {key} » ?",
         "role_deleted": "Rôle « {key} » supprimé",
-        "role_delete_in_use": "Impossible de supprimer le rôle « {key} » — {count} utilisateur(s) assigné(s)",
+        "role_delete_in_use": "Impossible de supprimer le rôle « {key} » — utilisateurs qui l'ont : {count}",
         "role_delete_is_default": "Impossible de supprimer le rôle « {key} » — c'est le rôle par défaut",
         "confirm_reset_defaults": "Réinitialiser tous les paramètres de cette section ? Vos valeurs enregistrées seront perdues.",
         "confirm_reset_workflows": "Réinitialiser TOUS les workflows ? Chaque workflow, étape et champ configuré sera perdu.",
@@ -1249,7 +1310,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "file_missing": "le fichier est introuvable sur le serveur",
         "uploaded_files": "Fichiers téléversés",
         "replace": "Remplacer",
-        "previous_versions": "{count} version(s) précédente(s)",
+        "previous_versions": "Versions précédentes : {count}",
         "other_files": "Autres fichiers",
         "target_person": "Personne concernée",
         "all_types": "Tous les types",
@@ -1399,8 +1460,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "os": "Système d'exploitation",
         "select_os": "Choisissez un OS",
         "software": "Logiciels",
-        "no_software_confirm": "Aucun logiciel sélectionné — réserver quand même la machine ?",
-        "book_anyway": "Réserver quand même",
         "manage_software": "OS & Logiciels",
         "add_os": "Ajouter un OS",
         "add_software": "Ajouter un logiciel",
@@ -1751,10 +1810,17 @@ def quasar_lang_script(locale: str) -> str | None:
     )
 
 
-def apply_client_locale() -> None:
-    """Call once per page build: Quasar's language, and learn the browser's
-    timezone for the next renders."""
+def state_page_language() -> None:
+    """Screen readers pick their voice, and browsers offer to translate, from this."""
     from nicegui import ui
+    ui.add_head_html(f'<script>document.documentElement.lang = "{get_locale()}"</script>')
+
+
+def apply_client_locale() -> None:
+    """Call once per page build: the page's language, Quasar's, and learn the
+    browser's timezone for the next renders."""
+    from nicegui import ui
+    state_page_language()
     script = quasar_lang_script(get_locale())
     if script:
         ui.run_javascript(script)
@@ -1852,6 +1918,12 @@ def t(key: str, /, **kwargs) -> str:
     if kwargs:
         text = text.format(**kwargs)
     return text
+
+
+def labelled(label: str, value: object = "") -> str:
+    """"Label: value"; French puts a (non-breaking) space before the colon."""
+    colon = "\u00a0:" if get_locale() == "fr" else ":"
+    return f"{label}{colon} {value}".rstrip()
 
 
 # strftime("%b") follows the process locale, which in the container is C —

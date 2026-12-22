@@ -6,16 +6,20 @@ from datetime import date as dt_date
 
 import httpx2
 from nicegui import ui
+from nicegui.elements.mixins.validation_element import ValidationElement
 from sqlalchemy import select
 
 from not_dot_net.backend.db import User, session_scope
 
 from not_dot_net.backend.field_definitions import field_definitions_config, resolve_step_fields
+from not_dot_net.backend.email_address import is_email_address
 from not_dot_net.backend.vocabularies import resolve_terms, term_label
 from not_dot_net.backend.workflow_uploads import ALLOWED_EXTENSIONS
 from not_dot_net.config import WorkflowStepConfig, step_display
-from not_dot_net.frontend.i18n import DEFAULT_LOCALE, TRANSLATIONS, get_locale, t, t_or_text
-from not_dot_net.frontend.widgets import action_button, confirm_dialog, date_input
+from not_dot_net.frontend.i18n import DEFAULT_LOCALE, get_locale, labelled, t, t_or_text, TRANSLATIONS
+from not_dot_net.frontend.widgets import action_button, confirm_dialog, date_input, iso_date
+from not_dot_net.frontend.leaving import guard_unsaved, something_unsaved
+from not_dot_net.frontend.theme import heading
 
 _log = logging.getLogger(__name__)
 
@@ -124,10 +128,13 @@ def _notify_upload_rejected(max_upload_size_mb: int) -> None:
 
 
 async def _render_field(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, width_class):
-    await _render_input(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, width_class)
+    """Returns the hidden "document required" line of a file field, None for the others."""
+    missing_line = await _render_input(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, width_class)
     widget = fields.get(field_cfg.name)
     if getattr(field_cfg, "help", "") and widget is not None:
-        widget.props["hint"] = t_or_text(field_cfg.help)
+        own_hint = widget.props.get("hint")  # a date's format
+        widget.props["hint"] = " — ".join(filter(None, (t_or_text(field_cfg.help), own_hint)))
+    return missing_line
 
 
 async def _render_input(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, width_class):
@@ -158,7 +165,10 @@ async def _render_input(field_cfg, data, fields, files, on_file_upload, max_uplo
         uploaded = (files or {}).get(field_cfg.name)
         # Pre-build both views and toggle visibility: clearing the container from
         # inside the Replace click handler would destroy the clicked button.
-        with ui.column().classes(f"{width_class} gap-1"):
+        with ui.column().classes(f"{width_class} gap-1").mark(f"upload-{field_cfg.name}") as box:
+            # The browser calls every file input "Choose files": the group says which document.
+            box.props("role=group")
+            box.props["aria-label"] = label
             upload_view = ui.column().classes("w-full gap-1")
             with upload_view:
                 if on_file_upload:
@@ -173,20 +183,23 @@ async def _render_input(field_cfg, data, fields, files, on_file_upload, max_uplo
                         "text-xs text-grey-8"
                     )
                 else:
-                    ui.label(f"{label}: {t('no_upload_available')}").classes("text-grey text-sm")
+                    ui.label(labelled(label, t('no_upload_available'))).classes("text-grey-8 text-sm")
 
             if uploaded:
                 present_view = ui.row().classes("items-center gap-2")
                 with present_view:
                     ui.icon("check_circle", color="positive", size="sm")
-                    ui.label(f"{label}: {uploaded}").classes("text-positive text-sm")
+                    ui.label(labelled(label, uploaded)).classes("text-positive text-sm")
                     if on_file_upload:
                         def _reveal_upload(present_view=present_view, upload_view=upload_view):
                             present_view.set_visibility(False)
                             upload_view.set_visibility(True)
                         ui.button(t("replace"), on_click=_reveal_upload).props("flat dense size=sm")
                 upload_view.set_visibility(False)
+            missing_line = ui.label(t("document_required")).classes("text-negative text-sm").props("role=alert")
+            missing_line.mark(f"upload-error-{field_cfg.name}").set_visibility(False)
         fields[field_cfg.name] = None
+        return missing_line
     elif field_cfg.type == "location":
         nominatim_results: list[dict] = []
         loc_select = ui.select(
@@ -277,7 +290,7 @@ async def _render_input(field_cfg, data, fields, files, on_file_upload, max_uplo
         fields[field_cfg.name] = loc_select
     elif field_cfg.type == "email":
         fields[field_cfg.name] = ui.input(
-            label=label, value=value, validation={t("invalid_email"): lambda v: "@" in v if v else True},
+            label=label, value=value, validation={t("invalid_email"): lambda v: not v or is_email_address(v)},
             autocomplete=await _people_suggestions(field_cfg),
         ).props("outlined dense type=email").classes(width_class)
     elif field_cfg.type == "phone":
@@ -340,8 +353,8 @@ async def _render_ad_account_creation_form(step, prefill, on_submit):
     state["home_directory"] = render_home(cfg.home_directory_template, state["sam_account"])
 
     with ui.column().classes("w-full gap-3"):
-        ui.label(f"{t('first_name')}: {first}").classes("text-sm")
-        ui.label(f"{t('last_name')}: {last}").classes("text-sm")
+        ui.label(labelled(t('first_name'), first)).classes("text-sm")
+        ui.label(labelled(t('last_name'), last)).classes("text-sm")
 
         sam_input = ui.input(t("samaccountname"), value=state["sam_account"]).props("outlined dense stack-label").classes("w-full")
         home_input = ui.input(t("home_directory"), value=state["home_directory"]).props("outlined dense stack-label").classes("w-full")
@@ -353,7 +366,7 @@ async def _render_ad_account_creation_form(step, prefill, on_submit):
 
         sam_input.on_value_change(_on_sam_change)
 
-        ui.label(f"{t('uid')}: {t('uid_allocated_at_submit')}").classes("text-sm text-grey")
+        ui.label(labelled(t('uid'), t('uid_allocated_at_submit'))).classes("text-sm text-grey-8")
 
         gid_input = ui.number(t("primary_gid"), value=state["gid_number"]).props("outlined dense stack-label").classes("w-full")
         gid_input.on_value_change(lambda e: state.update({"gid_number": int(e.value or cfg.default_gid_number)}))
@@ -365,7 +378,7 @@ async def _render_ad_account_creation_form(step, prefill, on_submit):
 
         if not cfg.users_ous:
             ui.label(t("no_users_ous_configured")).classes("text-sm text-negative")
-            ui.link(t("open_ad_accounts"), "/?tab=ad_accounts").classes("text-sm")
+            ui.link(t("open_ad_accounts"), "/?tab=ad_accounts").classes("text-sm ndn-tap")
         ou_select = ui.select(
             options={dn: dn for dn in cfg.users_ous},
             value=state["ou_dn"] or None,
@@ -461,10 +474,13 @@ async def render_step_form(
 
         async def on_file_upload(name, event):
             await upload(name, event)
+            something_unsaved()
+            missing_lines[name].set_visibility(False)
             progress["refresh"]()
 
     fields: dict = {}
     containers: dict = {}
+    missing_lines: dict = {}  # file field name -> its "document required" line
     state: dict = {}  # widget values, refreshed for visibility predicates
 
     # Group consecutive half_width fields into pairs for row layout
@@ -480,7 +496,9 @@ async def render_step_form(
 
     async def _wrap(field_cfg, width_class):
         with ui.element("div").classes(width_class) as container:
-            await _render_field(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, "w-full")
+            line = await _render_field(field_cfg, data, fields, files, on_file_upload, max_upload_size_mb, "w-full")
+        if line is not None:
+            missing_lines[field_cfg.name] = line
         containers[field_cfg.name] = container
 
     for group in groups:
@@ -536,6 +554,8 @@ async def render_step_form(
             if hasattr(widget, "on_value_change"):
                 widget.on_value_change(lambda _e, r=refresh_progress: r())
 
+    guard_unsaved(fields.values())
+
     with ui.row().classes("mt-4 gap-2"):
         if on_save_draft and step.partial_save:
             action_button(t("save_draft"), lambda: on_save_draft(_collect_data(fields))).props(
@@ -550,14 +570,15 @@ async def render_step_form(
                 and is_field_visible(f, collected)
                 and not _field_is_filled(f, collected, files or {})
             ]
-            missing = [t(f.label) if f.label else f.name for f in missing_fields]
+            missing = [_field_label(f) for f in missing_fields]
             if missing:
-                _mark_missing(fields, missing_fields)
-                ui.notify(f"{t('required_field')}: {', '.join(missing)}", color="negative")
+                _mark_missing(fields, missing_fields, missing_lines)
+                ui.notify(labelled(t("required_field"), ", ".join(missing)), color="negative")
                 return
-            error = _validate_date_pair(collected)
-            if error:
-                ui.notify(error, color="negative")
+            visible = [f for f in resolved_fields if is_field_visible(f, collected)]
+            problems = _unreadable_values(visible, fields) or _misordered_dates(collected, fields)
+            if problems:
+                ui.notify("\n".join(problems), color="negative", multi_line=True, classes="whitespace-pre-line")
                 return
             await on_submit(collected)
 
@@ -566,12 +587,26 @@ async def render_step_form(
     return fields
 
 
-def _mark_missing(fields: dict, missing_fields: list) -> None:
+def _field_label(field) -> str:
+    return t(field.label) if field.label else field.name
+
+
+def _unreadable_values(visible_fields: list, widgets: dict) -> list[str]:
+    """What the fields' own checks refuse (email, phone, date); each is marked in place."""
+    checked = [(f, widgets.get(f.name)) for f in visible_fields]
+    return [labelled(_field_label(f), w.error) for f, w in checked
+            if isinstance(w, ValidationElement) and not w.validate()]
+
+
+def _mark_missing(fields: dict, missing_fields: list, missing_lines: dict) -> None:
     """Flag each missing input in place (Quasar error state) until it changes."""
     for f in missing_fields:
+        if f.name in missing_lines:
+            missing_lines[f.name].set_visibility(True)
+            continue
         widget = fields.get(f.name)
         if widget is None or not hasattr(widget, "on_value_change"):
-            continue  # file fields have no input widget; the toast names them
+            continue
         widget.props["error"] = True
         widget.props["error-message"] = t("required_field")
         widget.update()
@@ -603,11 +638,12 @@ def _render_completion_indicator(fields: list, widgets: dict, files: dict):
             return
         missing = [f for f in required if not _field_is_filled(f, data, files)]
         done = len(required) - len(missing)
-        ui.linear_progress(value=done / len(required), show_value=False).classes("w-full mb-1")
+        progress = ui.linear_progress(value=done / len(required), show_value=False).classes("w-full mb-1")
+        progress.props["aria-label"] = t("required_progress", done=done, total=len(required))
         ui.label(t("required_progress", done=done, total=len(required))).classes("text-sm text-grey-8")
         if missing:
-            names = ", ".join(t(f.label) if f.label else f.name for f in missing)
-            ui.label(f"{t('still_missing')}: {names}").classes("text-sm text-grey")
+            names = ", ".join(_field_label(f) for f in missing)
+            ui.label(labelled(t('still_missing'), names)).classes("text-sm text-grey-8")
 
     indicator()
     return indicator.refresh
@@ -622,12 +658,12 @@ def render_approval(
     on_request_corrections=None,
 ):
     """Render approval view: read-only data + approve/reject/corrections."""
-    ui.label(workflow.label).classes("text-h6")
+    heading(workflow.label)
 
     for key, value in request_data.items():
         if value:
             label = t(key) if key in TRANSLATIONS.get(get_locale(), {}) else key
-            ui.label(f"{label}: {value}").classes("text-sm")
+            ui.label(labelled(label, value)).classes("text-sm")
 
     comment_input = ui.textarea(label=t("comment")).props("outlined dense").classes("w-full mt-2").mark("comment")
 
@@ -638,6 +674,7 @@ def render_approval(
 
     def ask_reject():
         if not (comment_input.value or "").strip():
+            comment_input.error = t("required_field")
             ui.notify(t("reject_reason_required"), color="negative")
             return
         reject_dlg.open()
@@ -662,7 +699,7 @@ def event_label(workflow, step_key: str, action: str) -> str:
     step = next((s for s in workflow.steps if s.key == step_key), None)
     action_key = f"did_{action}"
     action_text = t(action_key) if action_key in TRANSLATIONS[DEFAULT_LOCALE] else action
-    return f"{step_display(step) if step else step_key}: {action_text}"
+    return labelled(step_display(step) if step else step_key, action_text)
 
 
 def render_status_badge(status: str):
@@ -671,9 +708,9 @@ def render_status_badge(status: str):
         "in_progress": "primary",
         "completed": "positive",
         "rejected": "negative",
-        "cancelled": "grey",
+        "cancelled": "grey-8",
     }
-    color = colors.get(status, "grey")
+    color = colors.get(status, "grey-8")
     ui.badge(t(status), color=color)
 
 
@@ -685,7 +722,7 @@ def render_urgency_badge(age_days: int, fresh_days: int = 2, aging_days: int = 7
         color = "warning"
     else:
         color = "negative"
-    ui.badge(f"⏱ {age_days}d", color=color).props("outline")
+    ui.badge(f"⏱ {t('age_days', days=age_days)}", color=color).props("outline")
 
 
 def render_step_progress(current_step: str, status: str, steps: list):
@@ -721,15 +758,8 @@ def render_step_progress(current_step: str, status: str, steps: list):
                 cls = "text-[11px] text-primary font-semibold flex-1"
             else:
                 label = step_display(step)
-                cls = "text-[11px] text-grey-7 flex-1"
+                cls = "text-[11px] text-grey-8 flex-1"
             ui.label(label).classes(cls)
-
-
-def _parse_date(value: str) -> dt_date | None:
-    try:
-        return dt_date.fromisoformat(value)
-    except (ValueError, TypeError):
-        return None
 
 
 def _wire_date_pair(departure_input, return_input):
@@ -737,8 +767,8 @@ def _wire_date_pair(departure_input, return_input):
     duration_label = ui.label().classes("text-sm text-primary")
 
     def update_duration(*_args):
-        dep = _parse_date(departure_input.value)
-        ret = _parse_date(return_input.value)
+        dep = iso_date(departure_input.value)
+        ret = iso_date(return_input.value)
         if dep and ret and ret >= dep:
             days = (ret - dep).days
             nights = max(0, days)
@@ -752,20 +782,28 @@ def _wire_date_pair(departure_input, return_input):
     update_duration()
 
 
-def _validate_date_pair(collected: dict) -> str | None:
-    dep_str = collected.get("departure_date")
-    ret_str = collected.get("return_date")
-    if not dep_str or not ret_str:
-        return None
-    dep = _parse_date(dep_str)
-    ret = _parse_date(ret_str)
-    if not dep or not ret:
-        return None
-    if dep < dt_date.today():
-        return t("departure_in_past")
-    if ret < dep:
-        return t("return_before_departure")
-    return None
+# (first, last, what to say when they are the wrong way round)
+_DATE_PAIRS = (
+    ("departure_date", "return_date", "return_before_departure"),
+    ("start_date", "end_date", "end_before_start"),
+)
+
+
+def _date_problems(collected: dict) -> dict[str, str]:
+    """Field name -> what is wrong with its date, next to the other dates."""
+    dates = {name: iso_date(value) for name, value in collected.items()}
+    problems = {last: t(message) for first, last, message in _DATE_PAIRS
+                if dates.get(first) and dates.get(last) and dates[last] < dates[first]}
+    if dates.get("departure_date") and dates.get("return_date") and dates["departure_date"] < dt_date.today():
+        problems["departure_date"] = t("departure_in_past")
+    return problems
+
+
+def _misordered_dates(collected: dict, widgets: dict) -> list[str]:
+    problems = _date_problems(collected)
+    for name, message in problems.items():
+        widgets[name].error = message
+    return list(problems.values())
 
 
 def _collect_data(fields: dict) -> dict:

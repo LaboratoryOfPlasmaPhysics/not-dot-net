@@ -152,6 +152,14 @@ Plain-file workflow uploads land in `data/uploads/<request_id>/`. `_safe_upload_
 
 NiceGUI pages in `frontend/` expose a `setup()` or `render(user)` that registers `@ui.page` routes. They import dependencies from `backend/users.py` and use `check_permission` for callback-level guards.
 
+Shared look and behaviour (UX review 2026-12-22):
+- `frontend/theme.py` owns colours, shared CSS and titles. Never call `ui.colors()` on a page: it resets every other colour. Titles go through `heading()` / `page_heading()`, never a big `ui.label`; the shell draws each tab's title. Text greys: `text-grey-8` or darker.
+- `ui.notify` followed by `ui.navigate.to` loses the message: use `leaving.leave_to(url, message)`; the target page calls `show_message_left()`.
+- `render_step_form` arms a "leave this page?" warning on the first change; every successful save must call `leaving.nothing_unsaved()`.
+- "Label: value" goes through `i18n.labelled()` (French spaces its colon).
+- The address follows the tab (`_Navigation._put_in_address`), and Back/Forward come back as `HISTORY_EVENT`.
+- Emails, phones and dates are checked by the form *and* by `submit_step` (`_refuse_unreadable_values`).
+
 ### Audit log
 
 `list_audit_events()` returns `AuditEventView` DTOs (not the ORM rows) — resolved display names live in `actor_display`/`target_display`, the persisted `actor_id`/`actor_email`/`target_id` columns are never overwritten. Non-UUID actor/target ids are tolerated (skipped during resolution rather than crashing).

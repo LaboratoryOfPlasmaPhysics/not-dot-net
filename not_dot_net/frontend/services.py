@@ -5,6 +5,7 @@ from nicegui import ui
 from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.config import ServiceEntry, services_config
 from not_dot_net.frontend.i18n import get_locale, t
+from not_dot_net.frontend.theme import heading
 
 
 def filter_services(entries: list[ServiceEntry], query: str, tags: set[str]) -> list[ServiceEntry]:
@@ -75,19 +76,19 @@ def _render_card(entry: ServiceEntry, glossary: dict[str, str], color: str):
 
 def _render_groups(entries: list[ServiceEntry], glossary: dict[str, str]):
     if not entries:
-        ui.label(t("services_empty")).classes("text-grey-7")
+        ui.label(t("services_empty")).classes("text-grey-8")
         return
     colors = category_colors(entries)
     for category, items in group_by_category(entries).items():
         if category:
-            ui.label(category).classes("text-h6 q-mt-md")
+            heading(category, "text-h6 q-mt-md")
         with ui.element("div").classes("w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"):
             for entry in items:
                 _render_card(entry, glossary, colors[category])
 
 
 def _render_nothing_configured(can_configure: bool) -> None:
-    ui.label(t("services_none")).classes("text-grey-7")
+    ui.label(t("services_none")).classes("text-grey-8")
     if can_configure:
         ui.link(t("services_none_admin"), "/?tab=settings")
 
@@ -99,7 +100,7 @@ def render(user):
     filters = ui.row().classes("w-full items-center gap-2")
     results = ui.column().classes("w-full")
     with results:
-        ui.label(t("loading")).classes("text-grey-7")
+        ui.label(t("loading")).classes("text-grey-8")
 
     def redraw():
         results.clear()
@@ -122,7 +123,7 @@ def render(user):
         filters.clear()
         with filters:
             ui.input(t("services_search"), value=state["query"], on_change=on_search) \
-                .props("dense clearable").classes("w-64")
+                .props("outlined dense clearable").classes("w-64")
             for tag in _all_tags(state["entries"]):
                 chip = ui.chip(state["glossary"].get(tag, tag), color="primary" if tag in state["tags"] else "grey-4") \
                     .props("clickable").mark(f"tag-{tag}")

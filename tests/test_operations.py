@@ -47,7 +47,7 @@ async def test_failed_ad_steps_are_listed_with_their_request():
     requester = await _create_user(email="ops-req@test.com")
     req = await create_request(
         workflow_type="vpn_access", created_by=requester.id,
-        data={"target_name": "Anna", "target_email": "anna@x"}, actor=SYSTEM_ACTOR,
+        data={"target_name": "Anna", "target_email": "anna@test.com"}, actor=SYSTEM_ACTOR,
     )
     await enqueue_failed_effect(
         request_id=req.id, step_key="approval", action="approve",

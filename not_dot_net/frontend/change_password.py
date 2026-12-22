@@ -16,6 +16,7 @@ from not_dot_net.backend.db import User, session_scope
 from not_dot_net.backend.users import current_active_user_optional, end_sessions
 from not_dot_net.frontend.i18n import apply_client_locale, t
 from not_dot_net.frontend.widgets import action_button
+from not_dot_net.frontend.theme import heading, set_page_title
 
 # impacket's kpasswd sets no socket timeout; a firewalled port 464 would hang.
 CHANGE_TIMEOUT_S = 30
@@ -33,18 +34,18 @@ def setup():
         user: Optional[User] = Depends(current_active_user_optional),
     ):
         apply_client_locale()
+        set_page_title(t("change_password"))
         if user is not None and user.ldap_username:
             username = user.ldap_username
-        ui.colors(primary="#0F52AC")
         with ui.column().classes("absolute-center items-center gap-4"):
-            ui.label(t("change_password")).classes("text-h5 text-weight-light").style("color: #0F52AC")
+            heading(t("change_password"), "text-h5 text-weight-light", level=1).style("color: #0F52AC")
             with ui.card().classes("w-80 gap-2"):
                 _render_form(username, expired, user, request_ip(request) or "")
 
 
 def _render_form(username: str, expired: bool, user: Optional[User], client_ip: str) -> None:
     if expired:
-        ui.label(t("password_expired_explain")).classes("text-orange-10")
+        ui.label(t("password_expired_explain")).classes("text-warning")
     username_input = ui.input(t("ad_username"), value=username).props("outlined dense").classes("w-full")
     if user is not None and user.ldap_username:
         username_input.props("readonly")
@@ -72,7 +73,7 @@ def _render_form(username: str, expired: bool, user: Optional[User], client_ip: 
     button = action_button(t("change_password"), submit).props("color=primary").classes("w-full").mark("cp-submit")
     # Through a client-side click, so Enter honours the disabled state too.
     confirm.on("keydown.enter", lambda: button.run_method("click"))
-    ui.link(t("back_to_login") if user is None else t("back_home"), "/login" if user is None else "/")
+    ui.link(t("back_to_login") if user is None else t("back_home"), "/login" if user is None else "/").classes("ndn-tap")
 
 
 def _password_input(label: str, marker: str) -> ui.input:

@@ -2,6 +2,7 @@
 
 import asyncio
 import inspect
+from datetime import date
 
 from nicegui import ui
 
@@ -23,12 +24,21 @@ def activatable(element, on_activate, *, keys_on_self: bool = False):
 
 def date_input(label: str, value: str = "") -> ui.input:
     """A date field with a calendar; the text stays editable as YYYY-MM-DD."""
-    with ui.input(label=label, value=value).props("outlined dense") as inp:
+    readable = {t("invalid_date"): lambda v: not v or iso_date(v) is not None}
+    with ui.input(label=label, value=value, validation=readable).props("outlined dense") as inp:
         with ui.menu().props("no-parent-event") as menu:
             ui.date(on_change=lambda e: (inp.set_value(e.value), menu.close()))
         with inp.add_slot("append"):
             ui.icon("edit_calendar").on("click", menu.open).classes("cursor-pointer")
+    inp.props["hint"] = t("date_format_hint")
     return inp
+
+
+def iso_date(value) -> date | None:
+    try:
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
 
 
 def one_at_a_time(refresh):

@@ -46,7 +46,6 @@ async def _draw(status: OperationsStatus) -> None:
 
 def _summary(status: OperationsStatus) -> None:
     with ui.row().classes("items-center gap-3"):
-        ui.label(t("operations")).classes("text-h6")
         if status.problems:
             ui.badge(t("ops_problems", n=status.problems), color="negative")
         else:
@@ -76,7 +75,7 @@ def _warnings(warnings: list[str]) -> None:
         with ui.row().classes("items-center gap-2 text-negative"):
             ui.icon("warning")
             if key in _WARNING_TAB:
-                ui.link(t(key), f"/?tab={_WARNING_TAB[key]}").classes("text-negative")
+                ui.link(t(key), f"/?tab={_WARNING_TAB[key]}").classes("text-negative ndn-tap")
             else:
                 ui.label(t(key))
 
@@ -84,7 +83,7 @@ def _warnings(warnings: list[str]) -> None:
 async def _failed_effects(status: OperationsStatus) -> None:
     ui.label(t("ops_failed_ad_steps")).classes("text-subtitle1")
     if not status.failed_effects:
-        ui.label(t("ops_none")).classes("text-grey")
+        ui.label(t("ops_none")).classes("text-grey-8")
         return
     requests = await _requests_by_id({e.request_id for e in status.failed_effects})
     labels = {k: wf.label for k, wf in (await workflows_config.get()).localized(get_locale()).workflows.items()}
@@ -94,7 +93,7 @@ async def _failed_effects(status: OperationsStatus) -> None:
         with ui.row().classes("items-baseline gap-2 w-full"):
             if req is not None:
                 ui.link(request_display_name(req), f"/workflow/request/{req.id}").classes("font-bold")
-                ui.label(labels.get(req.type, req.type)).classes("text-grey")
+                ui.label(labels.get(req.type, req.type)).classes("text-grey-8")
             ui.label(f"{t('effect_kind_' + effect.kind)} — {effect.last_error or ''}").classes("text-sm")
 
 
@@ -138,7 +137,7 @@ async def _requests_by_id(ids: set) -> dict:
 def _mail(status: OperationsStatus) -> None:
     ui.label(t("ops_mail")).classes("text-subtitle1")
     if not (status.failed_mails or status.stuck_mails):
-        ui.label(t("ops_none")).classes("text-grey")
+        ui.label(t("ops_none")).classes("text-grey-8")
         return
     ui.label(t("ops_mail_counts", failed=status.failed_mails, stuck=status.stuck_mails))
     ui.label(t("ops_mail_where")).classes("text-sm text-grey-8")
@@ -148,6 +147,6 @@ def _ad_sync(status: OperationsStatus) -> None:
     ui.label(t("ops_last_ad_sync")).classes("text-subtitle1")
     sync = status.last_ad_sync
     if sync is None:
-        ui.label(t("ops_never")).classes("text-grey")
+        ui.label(t("ops_never")).classes("text-grey-8")
         return
     ui.label(f"{format_datetime(sync.created_at)} — {sync.detail or ''}")

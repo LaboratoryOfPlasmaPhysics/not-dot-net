@@ -23,7 +23,7 @@ from not_dot_net.backend.profile_photo import (
 )
 from not_dot_net.backend.schemas import UserUpdate
 from not_dot_net.backend.users import current_active_user_optional, get_user_manager
-from not_dot_net.frontend.i18n import format_datetime, get_locale, t
+from not_dot_net.frontend.i18n import format_datetime, get_locale, labelled, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.widgets import activatable, confirm_dialog, date_input, options_with, show_password_once
 from not_dot_net.backend.permissions import (
@@ -34,6 +34,7 @@ from not_dot_net.backend.auth.ldap import AD_ATTR_MAP, LdapModifyError, ldap_con
 from not_dot_net.backend.workflow_ad_account import generate_initial_password
 from not_dot_net.frontend.ad_credentials import prompt_ad_credentials
 from not_dot_net.config import files_config
+from not_dot_net.frontend.theme import heading
 
 MANAGE_USERS = permission("manage_users", "Manage users", "Edit/delete users in directory")
 
@@ -243,7 +244,7 @@ def render(current_user: User, focus_id: str | None = None):
     card_container = ui.element("div").classes(
         "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 w-full items-start"
     )
-    no_match = ui.label(t("directory_no_match")).classes("text-grey")
+    no_match = ui.label(t("directory_no_match")).classes("text-grey-8")
     no_match.set_visibility(False)
 
     state = {"expanded_id": None, "details": {}, "toggles": {}}
@@ -300,7 +301,8 @@ def _format_duration(person: User) -> str:
     delta = today - person.start_date
     years = delta.days // 365
     if years >= 1:
-        return f"{t('since')} {person.start_date} ({t('years_short', n=years)})"
+        duration = t("years_short_one" if years == 1 else "years_short", n=years)
+        return f"{t('since')} {person.start_date} ({duration})"
     months = delta.days // 30
     if months >= 1:
         return f"{t('since')} {person.start_date} ({t('months_short', n=months)})"
@@ -312,8 +314,7 @@ def _dial_href(phone: str) -> str:
 
 
 def _phone_link(phone: str):
-    # The link sits in the card header: its click must dial, not also toggle the card.
-    return ui.link(phone, _dial_href(phone)).on("click.stop", js_handler="() => {}")
+    return ui.link(phone, _dial_href(phone)).classes("ndn-tap")
 
 
 def _person_card(person: User, current_user: User, state: dict, photo_size: int | None = None):
@@ -353,11 +354,14 @@ def _person_card(person: User, current_user: User, state: dict, photo_size: int 
                     ui.label(person.company).classes("text-sm text-gray-500")
                 if person.office:
                     ui.label(f"{t('office')} {person.office}").classes("text-sm text-gray-500")
-                if person.phone:
-                    _phone_link(person.phone).classes("text-sm")
                 duration = _format_duration(person)
                 if duration:
-                    ui.label(duration).classes("text-xs text-gray-400")
+                    ui.label(duration).classes("text-xs text-grey-8")
+
+        if person.phone:
+            # Under the header, not in it: a link inside a button can't be reached by a screen reader.
+            _phone_link(person.phone).classes("text-sm -mt-3").style(
+                f"margin-left: {60 if photo_size else 74}px")
 
         detail_container = ui.column().classes("w-full mt-2")
         detail_container.set_visibility(False)
@@ -394,48 +398,48 @@ async def _render_detail(container, person: User, current_user: User, state: dic
         ui.separator()
         if person.phone:
             with ui.row().classes("items-center gap-1"):
-                ui.label(f"{t('phone')}:").classes("text-sm")
+                ui.label(labelled(t('phone'))).classes("text-sm")
                 _phone_link(person.phone).classes("text-sm")
         with ui.row().classes("items-center gap-1"):
-            ui.label(f"{t('email')}:").classes("text-sm")
+            ui.label(labelled(t('email'))).classes("text-sm")
             ui.link(person.email, f"mailto:{person.email}").classes("text-sm")
         if person.company:
-            ui.label(f"{t('company')}: {person.company}").classes("text-sm")
+            ui.label(labelled(t('company'), person.company)).classes("text-sm")
         if person.employment_status:
             status_labels, _ = await _tenure_options(get_locale())
             status = status_labels.get(person.employment_status, person.employment_status)
-            ui.label(f"{t('status')}: {status}").classes("text-sm")
+            ui.label(labelled(t('status'), status)).classes("text-sm")
         if person.title:
-            ui.label(f"{t('title')}: {person.title}").classes("text-sm")
+            ui.label(labelled(t('title'), person.title)).classes("text-sm")
         if person.description:
-            ui.label(f"{t('description')}: {person.description}").classes("text-sm")
+            ui.label(labelled(t('description'), person.description)).classes("text-sm")
         if person.webpage:
             with ui.row().classes("items-center gap-1"):
-                ui.label(f"{t('webpage')}:").classes("text-sm")
+                ui.label(labelled(t('webpage'))).classes("text-sm")
                 href = safe_external_url(person.webpage)
                 if href:
                     ui.link(person.webpage, href, new_tab=True).classes("text-sm")
                 else:
                     ui.label(person.webpage).classes("text-sm")
         if person.start_date:
-            ui.label(f"{t('start_date')}: {person.start_date}").classes("text-sm")
+            ui.label(labelled(t('start_date'), person.start_date)).classes("text-sm")
         if person.end_date:
-            ui.label(f"{t('end_date')}: {person.end_date}").classes("text-sm")
+            ui.label(labelled(t('end_date'), person.end_date)).classes("text-sm")
         if is_admin:
             if person.uid_number is not None or person.gid_number is not None:
                 parts = []
                 if person.uid_number is not None:
-                    parts.append(f"{t('uid_number')}: {person.uid_number}")
+                    parts.append(labelled(t('uid_number'), person.uid_number))
                 if person.gid_number is not None:
-                    parts.append(f"{t('gid_number')}: {person.gid_number}")
+                    parts.append(labelled(t('gid_number'), person.gid_number))
                 ui.label(" | ".join(parts)).classes("text-sm text-gray-500")
             if person.member_of:
                 cn_names = [dn.split(",")[0].removeprefix("CN=") for dn in person.member_of]
-                ui.label(f"{t('member_of')}: {', '.join(cn_names)}").classes("text-sm text-gray-500")
+                ui.label(labelled(t('member_of'), ', '.join(cn_names))).classes("text-sm text-gray-500")
 
         if current_user.is_superuser and person.last_ad_logon is not None:
             stamp = format_datetime(person.last_ad_logon)
-            ui.label(f"{t('last_ad_logon')}: {stamp}").classes("text-sm text-gray-500")
+            ui.label(labelled(t('last_ad_logon'), stamp)).classes("text-sm text-gray-500")
 
         # Delete sits at the far end of the row: right under Edit it gets hit by mistake.
         actions = ui.row().classes("w-full items-center justify-between")
@@ -493,8 +497,9 @@ async def _render_edit(container, person: User, current_user: User, state: dict)
     person = await _load_person(person.id)
     if person is None:
         return
-    with ui.dialog().props("persistent") as dialog, ui.card().classes("w-full max-w-2xl") as body:
-        pass
+    with ui.dialog().props("persistent") as dialog, ui.card().classes("w-full max-w-2xl"):
+        heading(t("edit_person", name=person.full_name or person.email))
+        body = ui.column().classes("w-full gap-2")
 
     async def done():
         dialog.close()
@@ -719,7 +724,6 @@ async def _render_edit_form(container, person: User, current_user: User, state: 
             with ui.row().classes("items-center gap-1 mb-2"):
                 ui.icon("info", color="warning").classes("text-sm")
                 ui.label(t("ad_fields_readonly")).classes("text-xs text-grey-8")
-        ui.separator()
 
         fields = {}
         readonly_fields: set[str] = set()
@@ -957,7 +961,7 @@ async def _render_tenure_history(parent_container, person: User, current_user: U
             tenure_container.clear()
             with tenure_container:
                 if not tenures:
-                    ui.label(t("no_tenures")).classes("text-sm text-gray-400 italic")
+                    ui.label(t("no_tenures")).classes("text-sm text-grey-8 italic")
                 for ten in tenures:
                     _render_tenure_row(ten, is_admin, refresh_tenures, person, current_user, status_labels)
 
@@ -1015,12 +1019,21 @@ async def _tenure_options(locale: str) -> tuple[dict[str, str], dict[str, str]]:
     return status, employer
 
 
+def _period_is_complete(required, end_input) -> bool:
+    """Marks each empty or unreadable field of the period dialogs."""
+    empty = [w for w in required if not w.value]
+    for widget in empty:
+        widget.error = t("required_field")
+    readable = [w.validate() for w in (*required, end_input) if w not in empty]
+    return not empty and all(readable)
+
+
 async def _team_select(current: str | None = None) -> ui.select:
     from not_dot_net.backend.vocabularies import field_options
     teams = (await field_options("teams", get_locale())).options
     return ui.select(
         options_with(teams, current) if current else teams, value=current, label=t("team"), clearable=True,
-    ).props("outlined dense stack-label").mark("tenure-team")
+    ).props("outlined dense stack-label").classes("w-full").mark("tenure-team")
 
 
 async def _tenure_add_dialog(person: User, current_user: User, on_refresh):
@@ -1031,24 +1044,20 @@ async def _tenure_add_dialog(person: User, current_user: User, on_refresh):
 
     dialog = ui.dialog()
     with dialog, ui.card().classes("w-96"):
-        ui.label(t("add_tenure")).classes("text-h6")
-        status_input = ui.select(status_opts, label=t("status")).props("outlined dense stack-label")
-        employer_input = ui.select(employer_opts, label=t("employer")).props("outlined dense stack-label")
+        heading(t("add_tenure"))
+        status_input = ui.select(status_opts, label=t("status")).props("outlined dense stack-label").classes("w-full")
+        employer_input = ui.select(employer_opts, label=t("employer")).props(
+            "outlined dense stack-label").classes("w-full")
         team_input = await _team_select()
-        start_input = date_input(t("start_date")).props("stack-label")
-        end_input = date_input(t("end_date")).props(f'stack-label placeholder="{t("date_placeholder_optional")}"')
-        notes_input = ui.input(t("tenure_notes")).props("outlined dense stack-label")
+        start_input = date_input(t("start_date")).props("stack-label").classes("w-full")
+        end_input = date_input(t("end_date")).props(f'stack-label placeholder="{t("date_placeholder_optional")}"').classes("w-full")
+        notes_input = ui.input(t("tenure_notes")).props("outlined dense stack-label").classes("w-full")
 
         async def save():
-            if not status_input.value or not employer_input.value or not start_input.value:
-                ui.notify(t("required_field"), color="warning")
+            if not _period_is_complete((status_input, employer_input, start_input), end_input):
                 return
-            try:
-                start = parse_optional_date(start_input.value)
-                end = parse_optional_date(end_input.value)
-            except ValueError:
-                ui.notify(t("invalid_date"), color="negative")
-                return
+            start = parse_optional_date(start_input.value)
+            end = parse_optional_date(end_input.value)
             try:
                 await _add(
                     user_id=person.id,
@@ -1092,28 +1101,23 @@ async def _tenure_edit_dialog(tenure_id, person: User, current_user: User, on_re
 
     dialog = ui.dialog()
     with dialog, ui.card().classes("w-96"):
-        ui.label(t("edit_tenure")).classes("text-h6")
+        heading(t("edit_tenure"))
         status_input = ui.select(
             options_with(status_opts, tenure.status), value=tenure.status, label=t("status"),
-        ).props("outlined dense stack-label")
+        ).props("outlined dense stack-label").classes("w-full")
         employer_input = ui.select(
             options_with(employer_opts, tenure.employer), value=tenure.employer, label=t("employer"),
-        ).props("outlined dense stack-label")
+        ).props("outlined dense stack-label").classes("w-full")
         team_input = await _team_select(tenure.team)
-        start_input = date_input(t("start_date"), str(tenure.start_date)).props("stack-label")
-        end_input = date_input(t("end_date"), str(tenure.end_date) if tenure.end_date else "").props("stack-label")
-        notes_input = ui.input(t("tenure_notes"), value=tenure.notes or "").props("outlined dense stack-label")
+        start_input = date_input(t("start_date"), str(tenure.start_date)).props("stack-label").classes("w-full")
+        end_input = date_input(t("end_date"), str(tenure.end_date) if tenure.end_date else "").props("stack-label").classes("w-full")
+        notes_input = ui.input(t("tenure_notes"), value=tenure.notes or "").props("outlined dense stack-label").classes("w-full")
 
         async def save():
-            if not status_input.value or not employer_input.value or not start_input.value:
-                ui.notify(t("required_field"), color="warning")
+            if not _period_is_complete((status_input, employer_input, start_input), end_input):
                 return
-            try:
-                start = parse_optional_date(start_input.value)
-                end = parse_optional_date(end_input.value)
-            except ValueError:
-                ui.notify(t("invalid_date"), color="negative")
-                return
+            start = parse_optional_date(start_input.value)
+            end = parse_optional_date(end_input.value)
             try:
                 await _update(
                     tenure_id,

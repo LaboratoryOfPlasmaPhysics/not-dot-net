@@ -44,6 +44,8 @@ ERROR_TRANSLATIONS: dict[str, dict[str, str]] = {"fr": {
     "Phone number is empty": "Le numéro de téléphone est vide",
     "Could not parse phone number: {error}": "Numéro de téléphone illisible : {error}",
     "Invalid phone number: {value!r}": "Numéro de téléphone invalide : {value!r}",
+    "{value!r} is not an email address": "{value!r} n'est pas une adresse e-mail",
+    "{value!r} is not a date: use YYYY-MM-DD": "{value!r} n'est pas une date : utilisez AAAA-MM-JJ",
     # Personnel history import
     "row {line}: {field} must be ISO YYYY-MM-DD, got {value!r}":
         "ligne {line} : {field} doit être au format AAAA-MM-JJ, reçu {value!r}",
