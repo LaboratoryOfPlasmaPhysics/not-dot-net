@@ -450,6 +450,9 @@ async def render_step_form(
     from not_dot_net.config import is_field_visible
 
     resolved_fields = await resolve_step_fields(step)
+    if step.assignee == "target_person":
+        # Filled in from the internet through an emailed link: never send the staff list there.
+        resolved_fields = [f.model_copy(update={"suggest_people": False}) for f in resolved_fields]
 
     # The progress line is drawn after the fields, but uploads must redraw it too.
     progress = {"refresh": lambda: None}

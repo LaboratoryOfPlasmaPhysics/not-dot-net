@@ -18,8 +18,8 @@ async def _people():
         await session.commit()
 
 
-async def _form(user: User, *fields: FieldConfig) -> dict:
-    step = WorkflowStepConfig(key="s", type="form", fields=list(fields), actions=["submit"])
+async def _form(user: User, *fields: FieldConfig, assignee: str = "requester") -> dict:
+    step = WorkflowStepConfig(key="s", type="form", assignee=assignee, fields=list(fields), actions=["submit"])
     rendered = {}
 
     @ui.page("/_people_form")
@@ -57,3 +57,17 @@ def test_the_default_forms_suggest_people_where_a_lab_member_goes():
         ("vpn_access", "target_name"), ("vpn_access", "target_email"),
         ("onboarding", "contact_email"), ("funding_project", "principal_investigator"),
     } <= flagged
+
+
+async def test_the_newcomer_form_never_gets_the_staff_list(user: User):
+    """That form is on the internet: the switch must do nothing there."""
+    await _people()
+    rendered = await _form(
+        user,
+        FieldConfig(name="supervisor", type="text", label="supervisor", suggest_people=True),
+        FieldConfig(name="mail", type="email", label="mail", suggest_people=True),
+        assignee="target_person",
+    )
+
+    assert rendered["supervisor"].props["_autocomplete"] == []
+    assert rendered["mail"].props["_autocomplete"] == []
