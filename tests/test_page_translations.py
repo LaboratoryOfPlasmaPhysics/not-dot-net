@@ -237,3 +237,88 @@ async def test_the_editor_links_two_pages(user: UiUser):
     await user.should_see(t("page_saved"))
     linked = await translation_of(await get_page(fr.slug))
     assert (linked.slug, linked.language) == ("useful-info", "en")
+
+
+# Section names
+
+
+async def _in_sections(**sections: str) -> None:
+    for title, section in sections.items():
+        await create_page(title, title.lower(), "x", None, published=True, section=section, actor=SYSTEM_ACTOR)
+
+
+async def _section_titles(user: UiUser, path: str, locale: str) -> list[str]:
+    _pages_tab(path, READER, locale)
+    await user.open(path)
+    await user.should_see(marker="page-section-title")
+    return [e.text for e in sorted(user.find(marker="page-section-title").elements, key=lambda e: e.id)]
+
+
+async def test_a_section_name_follows_the_reader_and_others_stay_as_typed(user: UiUser):
+    from not_dot_net.backend.page_service import save_section_names
+    await _in_sections(Cluster="Informatique", Rules="JupyterHub")
+    await save_section_names({"en": {"Informatique": "IT"}}, actor=SYSTEM_ACTOR)
+    assert await _section_titles(user, "/_sec_en", "en") == ["IT", "JupyterHub"]
+    assert await _section_titles(user, "/_sec_fr", "fr") == ["Informatique", "JupyterHub"]
+
+
+async def test_two_names_for_one_section_make_one_group(user: UiUser):
+    """An English page typed under "IT" joins the pages of "Informatique"."""
+    from not_dot_net.backend.page_service import save_section_names
+    await _in_sections(Cluster="IT", Support="Informatique")
+    await save_section_names({"en": {"Informatique": "IT"}, "fr": {"IT": "Informatique"}}, actor=SYSTEM_ACTOR)
+    assert await _section_titles(user, "/_one_en", "en") == ["IT"]
+    assert await _section_titles(user, "/_one_fr", "fr") == ["Informatique"]
+
+
+async def test_the_dashboard_translates_section_names(user: UiUser):
+    from not_dot_net.backend.page_service import save_section_names
+    from not_dot_net.frontend.dashboard import _render_pages_section
+    await _in_sections(Cluster="Informatique")
+    await save_section_names({"en": {"Informatique": "IT"}}, actor=SYSTEM_ACTOR)
+
+    @ui.page("/_dash_sec")
+    async def page():
+        app.storage.user["locale"] = "en"
+        await _render_pages_section(ui.column())
+
+    await user.open("/_dash_sec")
+    await user.should_see("IT")
+    await user.should_not_see("Informatique")
+
+
+async def test_an_emptied_name_goes_back_to_what_was_typed():
+    from not_dot_net.backend.page_service import save_section_names, section_names_config
+    await save_section_names({"en": {"Informatique": "IT", "Divers": "Misc"}}, actor=SYSTEM_ACTOR)
+    await save_section_names({"en": {"Informatique": "  "}}, actor=SYSTEM_ACTOR)
+    assert (await section_names_config.get()).translations["en"] == {"Divers": "Misc"}
+
+
+async def test_only_page_managers_name_sections():
+    from not_dot_net.backend.page_service import save_section_names
+    with pytest.raises(PermissionError):
+        await save_section_names({"en": {"Informatique": "IT"}}, actor=None)
+
+
+async def test_a_manager_translates_the_names_from_the_pages_tab(user: UiUser):
+    from not_dot_net.backend.page_service import section_names_config
+    await _in_sections(Cluster="Informatique", Loose="")
+    _pages_tab("/_sec_edit", ADMIN, "en")
+    await user.open("/_sec_edit")
+    await user.should_see("Informatique")
+    user.find(marker="section-names").click()
+    await user.should_see(t("section_names_help"))
+    boxes = user.find(marker="translation-en").elements
+    assert len(boxes) == 1  # "no section" is not a name
+    next(iter(boxes)).set_value("IT")
+    user.find(marker="section-names-save").click()
+    await _until(lambda: "IT" in [e.text for e in user.find(marker="page-section-title").elements])
+    assert (await section_names_config.get()).translations["en"] == {"Informatique": "IT"}
+
+
+async def test_readers_get_no_button_to_name_sections(user: UiUser):
+    await _in_sections(Cluster="Informatique")
+    _pages_tab("/_sec_reader", READER, "en")
+    await user.open("/_sec_reader")
+    await user.should_see("Informatique")
+    await user.should_not_see(marker="section-names")

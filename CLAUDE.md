@@ -158,7 +158,7 @@ Shared look and behaviour (UX review 2026-12-22):
 - `ui.notify` followed by `ui.navigate.to` loses the message: use `leaving.leave_to(url, message)`; the target page calls `show_message_left()`.
 - `render_step_form` arms a "leave this page?" warning on the first change; every successful save must call `leaving.nothing_unsaved()`.
 - New request is a tab of tiles (plain links) plus one page per form. A tile's sentence and icon are `WorkflowConfig.description` / `icon`; defaults live in `default_workflows.TILES` and also fill settings saved before the fields existed.
-- Custom pages may declare a `language`; two pages sharing a `translation_group` are versions of one page (set only through `link_translation`). Reader-facing lists go through `for_reader()`; addresses open the reader's version unless `?exact=1`. Drafts are never collapsed.
+- Custom pages may declare a `language`; two pages sharing a `translation_group` are versions of one page (set only through `link_translation`). Reader-facing lists go through `for_reader()`; addresses open the reader's version unless `?exact=1`. Drafts are never collapsed. Section names are translated by a glossary (`section_names_config`, edited from the Pages tab); one without an entry shows as typed in every language.
 - "Label: value" goes through `i18n.labelled()` (French spaces its colon).
 - The address follows the tab (`_Navigation._put_in_address`), and Back/Forward come back as `HISTORY_EVENT`.
 - Emails, phones and dates are checked by the form *and* by `submit_step` (`_refuse_unreadable_values`).

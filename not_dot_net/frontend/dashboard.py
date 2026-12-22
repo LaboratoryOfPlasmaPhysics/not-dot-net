@@ -76,13 +76,13 @@ def render(user: User):
 
 
 async def _render_pages_section(container):
-    from not_dot_net.backend.page_service import for_reader, group_by_section, list_pages
+    from not_dot_net.backend.page_service import for_reader, group_by_section, list_pages, section_glossary
     from not_dot_net.frontend.page_content import section_block
 
     container.clear()
     pages = for_reader(await list_pages(published_only=True), get_locale())
     with container:
-        for section, members in group_by_section(pages):
+        for section, members in group_by_section(pages, await section_glossary(get_locale())):
             with section_block(section), ui.element("div").classes(
                 "w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"
             ):

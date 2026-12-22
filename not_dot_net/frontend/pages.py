@@ -23,6 +23,9 @@ from not_dot_net.backend.page_service import (
     link_translation,
     list_pages,
     other_language,
+    save_section_names,
+    section_glossary,
+    section_names_config,
     translation_of,
     update_page,
 )
@@ -31,7 +34,7 @@ from not_dot_net.frontend.i18n import get_locale, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.page_content import language_tag, page_markdown, section_block
 from not_dot_net.frontend.public_page import other_version, read_in_label, reader_version, visible_page
-from not_dot_net.frontend.widgets import confirm_dialog, one_at_a_time
+from not_dot_net.frontend.widgets import confirm_dialog, one_at_a_time, translation_grid
 from not_dot_net.frontend.theme import heading
 
 # A plain click opens the page in place, so the list keeps its search; a
@@ -50,6 +53,10 @@ def _slugify(text: str) -> str:
 
 def page_in_tab_url(slug: str) -> str:
     return f"/?tab=pages&page={quote(slug, safe='')}"
+
+
+def _section_names(pages) -> list[str]:
+    return sorted({p.section for p in pages} - {""}, key=str.casefold)
 
 
 def page_matches(pages, query: str) -> list:
@@ -84,6 +91,7 @@ class _PagesTab:
     def __init__(self, user: User):
         self.user = user
         self.can_manage = False
+        self.section_glossary: dict[str, str] = {}
         self.query = ""
         self.drafts_open = False
         self.list_box = ui.column().classes("w-full").mark("pages-list")
@@ -93,9 +101,15 @@ class _PagesTab:
     async def draw_list(self) -> None:
         self.can_manage = await has_permissions(self.user, MANAGE_PAGES)
         pages = await list_pages(published_only=not self.can_manage)
+        self.section_glossary = await section_glossary(get_locale())
+        sections = _section_names(pages)
         self.list_box.clear()
         with self.list_box:
             with ui.row().classes("items-center justify-end w-full mb-3"):
+                if self.can_manage and sections:
+                    ui.button(t("section_names"), icon="translate",
+                              on_click=lambda: self.name_sections(sections)).props(
+                        "flat color=primary").mark("section-names")
                 if self.can_manage:
                     ui.button(t("new_page"), icon="add", on_click=lambda: self.edit(None)).props(
                         "flat color=primary")
@@ -136,7 +150,7 @@ class _PagesTab:
                 self._draw_sections(drafts)
 
     def _draw_sections(self, pages) -> None:
-        for section, members in group_by_section(pages):
+        for section, members in group_by_section(pages, self.section_glossary):
             with section_block(section):
                 for page in members:
                     self._page_card(page)
@@ -158,6 +172,30 @@ class _PagesTab:
                         # Set, not parsed from a props string: a quote in a title would inject props.
                         edit.props["aria-label"] = t("edit_named", name=page.title)
                         delete.props["aria-label"] = t("delete_named", name=page.title)
+
+    async def name_sections(self, sections: list[str]) -> None:
+        changes: dict[str, dict[str, str]] = {}
+        with ui.dialog() as dialog, ui.card().classes("w-full max-w-2xl"):
+            dialog.props["aria-label"] = t("section_names")
+            heading(t("section_names"))
+            ui.label(t("section_names_help")).classes("text-sm text-grey-8")
+            translation_grid(sections, (await section_names_config.get()).translations,
+                             lambda locale, typed, shown: changes.setdefault(locale, {}).update({typed: shown}))
+
+            async def save():
+                try:
+                    await save_section_names(changes, actor=self.user)
+                except PermissionError as e:
+                    notify_error(e)
+                    return
+                dialog.close()
+                ui.notify(t("section_names_saved"), color="positive")
+                await self.draw_list()
+
+            with ui.row().classes("w-full justify-end"):
+                ui.button(t("cancel"), on_click=dialog.close).props("flat")
+                ui.button(t("save"), on_click=save).props("color=primary").mark("section-names-save")
+        dialog.open()
 
     def ask_delete(self, page) -> None:
         question = t("confirm_delete_page" if page.published else "confirm_delete_draft", title=page.title)
@@ -336,7 +374,7 @@ def _possible_translations(pages, page, language: str) -> dict[str, str]:
 async def _show_editor(user: User, page=None, on_saved=None):
     editing = page is not None
     all_pages = await list_pages(published_only=False)
-    sections = sorted({p.section for p in all_pages} - {""}, key=str.casefold)
+    sections = _section_names(all_pages)
     translation = await translation_of(page) if editing else None
     name = t("edit_named", name=page.title) if editing else t("new_page")
 

@@ -6,7 +6,7 @@ from datetime import date
 
 from nicegui import ui
 
-from not_dot_net.frontend.i18n import t
+from not_dot_net.frontend.i18n import SUPPORTED_LOCALES, t
 
 
 def activatable(element, on_activate, *, keys_on_self: bool = False):
@@ -288,3 +288,19 @@ def show_password_once(password: str, on_close=None, message_key: str = "initial
             ui.button(t("close"), on_click=_close).props("flat")
     dlg.open()
     return dlg
+
+
+def translation_grid(texts, glossaries: dict[str, dict[str, str]], on_change) -> None:
+    """One row per text, one box per language; `on_change(locale, text, shown)`."""
+    with ui.grid(columns=1 + len(SUPPORTED_LOCALES)).classes("w-full items-center gap-2"):
+        ui.label("")
+        for locale in SUPPORTED_LOCALES:
+            ui.label(locale.upper()).classes("text-bold")
+        for text in texts:
+            ui.label(text)
+            for locale in SUPPORTED_LOCALES:
+                box = ui.input(
+                    value=glossaries.get(locale, {}).get(text, ""), placeholder=text,
+                    on_change=lambda e, loc=locale, txt=text: on_change(loc, txt, e.value or ""),
+                ).props("dense outlined").mark(f"translation-{locale}")
+                box.props["aria-label"] = f"{text} ({locale.upper()})"

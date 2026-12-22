@@ -14,9 +14,9 @@ from not_dot_net.backend.permissions import get_permissions
 from not_dot_net.backend.roles import roles_config
 from not_dot_net.backend.workflow_config import config_texts, workflows_config, WorkflowsConfig
 from not_dot_net.config import FieldConfig, FieldRef, NotificationRuleConfig, StepEffectConfig, WorkflowConfig, WorkflowStepConfig, resolve_field_ref
-from not_dot_net.frontend.i18n import SUPPORTED_LOCALES, labelled, t
+from not_dot_net.frontend.i18n import labelled, t
 from not_dot_net.frontend.errors import notify_error
-from not_dot_net.frontend.widgets import confirm_dialog
+from not_dot_net.frontend.widgets import confirm_dialog, translation_grid
 from not_dot_net.frontend.theme import heading
 from not_dot_net.frontend.workflow_editor_options import (
     assignee_options,
@@ -1101,16 +1101,7 @@ class WorkflowEditorDialog:
         with ui.dialog() as dialog, ui.card().classes("w-full max-w-3xl"):
             heading(t("workflow_translations"))
             ui.label(t("workflow_translations_help")).classes("text-sm text-grey-8")
-            with ui.grid(columns=1 + len(SUPPORTED_LOCALES)).classes("w-full items-center gap-2"):
-                ui.label("")
-                for locale in SUPPORTED_LOCALES:
-                    ui.label(locale.upper()).classes("text-bold")
-                for text in config_texts(self.working_copy):
-                    ui.label(text)
-                    for locale in SUPPORTED_LOCALES:
-                        ui.input(value=glossaries.get(locale, {}).get(text, ""), placeholder=text,
-                                 on_change=lambda e, loc=locale, txt=text: self.set_translation(loc, txt, e.value or ""),
-                                 ).props("dense outlined")
+            translation_grid(config_texts(self.working_copy), glossaries, self.set_translation)
             with ui.row().classes("w-full justify-end"):
                 ui.button(t("close"), on_click=dialog.close).props("flat")
         dialog.open()

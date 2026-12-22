@@ -3,9 +3,11 @@
 import re
 import uuid
 
+from pydantic import BaseModel
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
+from not_dot_net.backend.app_config import section
 from not_dot_net.backend.db import session_scope
 from not_dot_net.backend.page_files import delete_page_files, page_files_prefix
 from not_dot_net.backend.page_models import Page
@@ -53,11 +55,38 @@ def for_reader(pages: list[Page], locale: str) -> list[Page]:
     return [p for p in pages if p.language == locale or p.translation_group not in translated]
 
 
-def group_by_section(pages: list[Page]) -> list[tuple[str, list[Page]]]:
-    """Sections in name order, pages kept in their given order; pages
-    without a section come last."""
-    sections = sorted({p.section for p in pages}, key=lambda s: (s == "", s.casefold()))
-    return [(s, [p for p in pages if p.section == s]) for s in sections]
+class SectionNamesConfig(BaseModel):
+    # locale -> {section as typed on the pages: name shown}; a name that is
+    # missing here shows as typed, whatever the language.
+    translations: dict[str, dict[str, str]] = {}
+
+
+section_names_config = section("page_sections", SectionNamesConfig, label="Page sections")
+
+
+async def section_glossary(locale: str) -> dict[str, str]:
+    return (await section_names_config.get()).translations.get(locale, {})
+
+
+async def save_section_names(names: dict[str, dict[str, str]], actor=None) -> None:
+    """Merge `names` (locale -> {typed: shown}) in; an empty one forgets the translation."""
+    await check_permission(actor, MANAGE_PAGES)
+    saved = (await section_names_config.get()).translations
+    merged = {locale: {**saved.get(locale, {}), **words} for locale, words in names.items()}
+    await section_names_config.set(SectionNamesConfig(translations={**saved, **{
+        locale: {typed: clean_section(shown) for typed, shown in words.items() if shown.strip()}
+        for locale, words in merged.items()
+    }}))
+    await _audit_page("translate_sections", None, actor,
+                      detail=f"sections={','.join(sorted({s for words in names.values() for s in words}))}")
+
+
+def group_by_section(pages: list[Page], glossary: dict[str, str] | None = None) -> list[tuple[str, list[Page]]]:
+    """Sections in the order of the names shown, pages kept in their given order;
+    pages without a section come last. Two sections shown under one name are one."""
+    shown = {p.section: (glossary or {}).get(p.section, p.section) for p in pages}
+    names = sorted(set(shown.values()), key=lambda s: (s == "", s.casefold()))
+    return [(name, [p for p in pages if shown[p.section] == name]) for name in names]
 
 
 async def get_page(slug: str, published_only: bool = False) -> Page | None:

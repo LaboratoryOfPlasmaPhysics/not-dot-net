@@ -66,7 +66,8 @@ def _is_complex(schema: type[BaseModel]) -> bool:
 
 # Sections edited by a dedicated screen (above, or their own tab for
 # ad_account); the generic loop would show them a second time.
-_SECTIONS_WITH_OWN_EDITOR = {"vocabularies", "field_definitions", "mail_templates", "roles", "ad_account"}
+_SECTIONS_WITH_OWN_EDITOR = {"vocabularies", "field_definitions", "mail_templates", "roles", "ad_account",
+                             "page_sections"}
 
 
 def _field_texts(prefix: str, name: str, field_info) -> tuple[str, str | None]:
