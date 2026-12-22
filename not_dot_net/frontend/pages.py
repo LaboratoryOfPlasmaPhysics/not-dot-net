@@ -138,7 +138,8 @@ class _PagesTab:
         if not pages:
             ui.label(t("page_search_empty")).classes("text-grey-8")
             return
-        drafts = [p for p in pages if not p.published]
+        # Apart from the published pages: a draft whose translation is already out must stay listed.
+        drafts = for_reader([p for p in pages if not p.published], get_locale())
         self._draw_sections(for_reader([p for p in pages if p.published], get_locale()))
         if drafts:
             # Closed by default: dozens of imported drafts must not bury the real pages.

@@ -162,11 +162,23 @@ async def test_a_page_not_in_the_readers_language_is_tagged(user: UiUser):
     assert [b.text for b in user.find(marker="page-language").elements] == ["FR"]
 
 
-async def test_managers_see_every_draft(user: UiUser):
+async def test_drafts_are_listed_in_one_language_with_a_way_to_the_other(user: UiUser):
     fr, en = await _pair(published=False)
     await update_page(fr.id, actor=SYSTEM_ACTOR, published=False)
     _pages_tab("/_tab_drafts", ADMIN, "fr")
     await user.open("/_tab_drafts")
+    await user.should_see("Infos utiles")
+    await user.should_not_see("Useful info")
+    await user.should_see(t("page_drafts_section", n=1))
+    _pages_tab("/_tab_draft_open", ADMIN, "fr", open_slug=fr.slug)
+    await user.open("/_tab_draft_open")
+    await user.should_see("Read in English")
+
+
+async def test_a_draft_stays_listed_when_only_its_translation_is_published(user: UiUser):
+    await _pair(published=False)
+    _pages_tab("/_tab_half", ADMIN, "fr")
+    await user.open("/_tab_half")
     await user.should_see("Infos utiles")
     await user.should_see("Useful info")
 
