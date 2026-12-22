@@ -38,6 +38,7 @@ from not_dot_net.backend.auth.ldap import (
 from not_dot_net.backend.text import plain
 from not_dot_net.backend.workflow_ad_account import generate_initial_password
 from not_dot_net.frontend.ad_credentials import prompt_ad_credentials
+from not_dot_net.frontend.ad_person_buttons import group_name, render_groups_button, render_unlock_button
 from not_dot_net.config import files_config
 from not_dot_net.frontend.theme import heading
 
@@ -447,7 +448,7 @@ async def _render_detail(container, person: User, current_user: User, state: dic
                     parts.append(labelled(t('gid_number'), person.gid_number))
                 ui.label(" | ".join(parts)).classes("text-sm text-gray-500")
             if person.member_of:
-                cn_names = [dn.split(",")[0].removeprefix("CN=") for dn in person.member_of]
+                cn_names = [group_name(dn) for dn in person.member_of]
                 ui.label(labelled(t('member_of'), ', '.join(cn_names))).classes("text-sm text-gray-500")
 
         if current_user.is_superuser and person.last_ad_logon is not None:
@@ -497,6 +498,13 @@ async def _render_detail(container, person: User, current_user: User, state: dic
         if current_user.is_superuser and is_ad_user and not is_own:
             _render_ad_enable_disable_button(person, current_user, lambda: _person_gone(state))
             _render_reset_password_button(person, current_user)
+            render_unlock_button(person, current_user)
+
+            async def show_again():
+                updated = await _load_person(person.id) or person
+                await _render_detail(container, updated, current_user, state)
+
+            render_groups_button(person, current_user, show_again)
 
         if is_own or is_admin:
             ui.separator().classes("my-2")

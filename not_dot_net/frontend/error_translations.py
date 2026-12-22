@@ -12,6 +12,8 @@ ERROR_TRANSLATIONS: dict[str, dict[str, str]] = {"fr": {
     "Resource has upcoming bookings — migrate or cancel them first":
         "La ressource a des réservations à venir : déplacez-les ou annulez-les d'abord",
     "Cannot change status from {current} to {target}": "Impossible de passer de l'état {current} à {target}",
+    "This person has no AD account": "Cette personne n'a pas de compte AD",
+    "This group can't be changed from here": "Ce groupe ne peut pas être modifié ici",
     "This request is no longer pending": "Cette demande n'est plus en cours",
     "End date must be after start date": "La date de fin doit suivre la date de début",
     "Cannot book in the past": "Impossible de réserver dans le passé",

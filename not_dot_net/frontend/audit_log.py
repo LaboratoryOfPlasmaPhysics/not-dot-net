@@ -80,7 +80,8 @@ def _audit_severity(ev) -> str:
         return "orange"
 
     if cat == "user":
-        if action in {"add_tenure", "update_tenure", "delete_tenure", "tenure_ended_early", "reset_password"}:
+        if action in {"add_tenure", "update_tenure", "delete_tenure", "tenure_ended_early", "reset_password",
+                      "unlock_account", "change_groups"}:
             return "orange"
         if action == "update" and "role" in (meta.get("changes") or {}):
             return "red"

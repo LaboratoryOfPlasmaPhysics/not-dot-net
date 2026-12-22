@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 
 from ldap3 import (
-    ALL, AUTO_BIND_NONE, MODIFY_ADD, MODIFY_DELETE, MODIFY_REPLACE, ROUND_ROBIN,
+    ALL, AUTO_BIND_NONE, BASE, MODIFY_ADD, MODIFY_DELETE, MODIFY_REPLACE, ROUND_ROBIN,
     Connection, Server, ServerPool, Tls,
 )
 from ldap3.core.exceptions import LDAPBindError, LDAPException
@@ -1169,6 +1169,61 @@ def ldap_reset_password(
         conn.unbind()
 
 
+def same_dn(one: str, other: str) -> bool:
+    """AD ignores case in a DN; hand-typed ones often have a space after commas."""
+    return _comparable_dn(one) == _comparable_dn(other)
+
+
+def _comparable_dn(dn: str) -> str:
+    return ",".join(part.strip() for part in dn.split(",")).casefold()
+
+
+def _read_account(conn: Connection, dn: str, attribute: str):
+    conn.search(dn, "(objectClass=user)", search_scope=BASE, attributes=[attribute])
+    if not conn.entries:
+        raise LdapModifyError(f"account not found: {dn} ({conn.result.get('description')})")
+    return conn.entries[0]
+
+
+def ldap_unlock_account(
+    dn: str,
+    bind_username: str,
+    bind_password: str,
+    ldap_cfg: LdapConfig,
+    connect: Callable[..., Connection] = default_ldap_connect,
+) -> bool:
+    """Clear the lock left by too many wrong passwords. Returns whether there was one."""
+    conn = _ldap_bind(bind_username, bind_password, ldap_cfg, connect)
+    try:
+        was_locked = _attr_filetime(_read_account(conn, dn, "lockoutTime"), "lockoutTime") is not None
+        if not conn.modify(dn, {"lockoutTime": [(MODIFY_REPLACE, ["0"])]}):
+            raise LdapModifyError(
+                f"unlock failed: {conn.result.get('description')} ({conn.result.get('message')})"
+            )
+        return was_locked
+    except LDAPException as e:
+        raise LdapModifyError(f"unlock failed: {e}") from e
+    finally:
+        conn.unbind()
+
+
+def ldap_read_groups(
+    dn: str,
+    bind_username: str,
+    bind_password: str,
+    ldap_cfg: LdapConfig,
+    connect: Callable[..., Connection] = default_ldap_connect,
+) -> list[str]:
+    """The groups the account is a direct member of (AD leaves out its primary group)."""
+    conn = _ldap_bind(bind_username, bind_password, ldap_cfg, connect)
+    try:
+        return _attr_list(_read_account(conn, dn, "memberOf"), "memberOf") or []
+    except LDAPException as e:
+        raise LdapModifyError(f"reading groups failed: {e}") from e
+    finally:
+        conn.unbind()
+
+
 # (result code, AD message prefix or "") meaning the membership is already in
 # the wanted state. Group effects are retried as a whole, so these must count
 # as success or a half-done effect never resolves. AD uses its own codes:
@@ -1202,16 +1257,20 @@ def _modify_group_member(
     Returns {failed_group_dn: error_message} for any groups that failed.
     """
     failures: dict[str, str] = {}
+    done: set[str] = set()
     if not group_dns:
         return failures
     conn = _ldap_bind(bind_username, bind_password, ldap_cfg, connect)
     try:
         for gdn in group_dns:
             ok = conn.modify(gdn, {"member": [(op_kind, [user_dn])]})
+            done.add(gdn)
             if not ok and not _membership_already_done(op_kind, conn.result):
                 failures[gdn] = (
                     f"{conn.result.get('description')} ({conn.result.get('message')})"
                 )
+    except LDAPException as e:  # connection lost: the groups already done stay done
+        failures.update({gdn: str(e) for gdn in group_dns if gdn not in done})
     finally:
         conn.unbind()
     return failures

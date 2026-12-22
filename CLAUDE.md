@@ -167,6 +167,7 @@ Shared look and behaviour (UX review 2026-12-22):
 - A form in Settings uses `leaving.UnsavedChanges(widgets, form=key)` (`draw_note()` beside Save, `saved()` after a save); an edit window calls `leaving.guard_dialog(dialog, key)`.
 - A vocabulary is deleted only through `vocabulary_usage.delete_vocabulary`, which refuses one that a form or the app reads.
 - `User.other_phones` is comma-separated here and multi-valued in AD (`otherTelephone`); AD writes go through `ldap.modify_payload()`.
+- IT acts on one person's AD account through `backend/ad_person_actions.py` (superuser, checked there): unlock, groups. Only `ad_account.eligible_groups` can be changed; compare DNs with `ldap.same_dn()`.
 - "Label: value" goes through `i18n.labelled()` (French spaces its colon).
 - The address follows the tab (`_Navigation._put_in_address`), and Back/Forward come back as `HISTORY_EVENT`.
 - Emails, phones and dates are checked by the form *and* by `submit_step` (`_refuse_unreadable_values`).
