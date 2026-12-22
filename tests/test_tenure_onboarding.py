@@ -93,7 +93,8 @@ async def test_create_tenure_from_onboarding_direct():
             type="onboarding",
             current_step="it_account_creation",
             status=RequestStatus.COMPLETED,
-            data={"status": "PhD", "employer": "CNRS", "contact_email": "newcomer@test.com"},
+            data={"status": "PhD", "employer": "CNRS", "contact_email": "newcomer@test.com",
+                  "start_date": "2026-09-01"},
             created_by=user.id,
         )
         session.add(req)
@@ -105,7 +106,7 @@ async def test_create_tenure_from_onboarding_direct():
     assert len(tenures) == 1
     assert tenures[0].status == "PhD"
     assert tenures[0].employer == "CNRS"
-    assert tenures[0].start_date == date.today()
+    assert tenures[0].start_date == date(2026, 9, 1)
 
 
 async def test_create_tenure_from_onboarding_with_start_date():
@@ -216,33 +217,6 @@ async def test_create_tenure_skipped_without_status():
     await _record_tenure(req, TenureHookConfig(), user.id)
     tenures = await list_tenures(user.id)
     assert len(tenures) == 0
-
-
-async def test_create_tenure_from_onboarding_invalid_start_date_falls_back_to_today():
-    """Invalid start_date is ignored instead of crashing tenure creation."""
-    from not_dot_net.backend.workflow_service import _record_tenure
-    from not_dot_net.config import TenureHookConfig
-    from not_dot_net.backend.workflow_models import WorkflowRequest, RequestStatus
-
-    user = await _create_user("newcomer5@test.com")
-
-    from not_dot_net.backend.db import session_scope
-    async with session_scope() as session:
-        req = WorkflowRequest(
-            type="onboarding",
-            current_step="it_account_creation",
-            status=RequestStatus.COMPLETED,
-            data={"status": "PhD", "employer": "CNRS", "start_date": "not-a-date"},
-            created_by=user.id,
-        )
-        session.add(req)
-        await session.commit()
-        await session.refresh(req)
-
-    await _record_tenure(req, TenureHookConfig(), user.id)
-    tenures = await list_tenures(user.id)
-    assert len(tenures) == 1
-    assert tenures[0].start_date == date.today()
 
 
 async def test_onboarding_completion_creates_tenure_for_target_email_user(monkeypatch):

@@ -55,6 +55,9 @@ class Booking(MappedAsDataclass, Base, kw_only=True):
     software_tags: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
     note: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     reminder_sent_lead_days: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    # When IT handed the resource over and got it back: may differ from the booked days.
+    picked_up_on: Mapped[date | None] = mapped_column(Date, nullable=True, default=None)
+    returned_on: Mapped[date | None] = mapped_column(Date, nullable=True, default=None)
     # Booked for a newcomer whose onboarding is pending. SET NULL: deleting a
     # request (superuser test cleanup) must not take the computer away.
     workflow_request_id: Mapped[uuid.UUID | None] = mapped_column(

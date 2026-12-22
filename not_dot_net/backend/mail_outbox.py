@@ -199,8 +199,8 @@ def start_outbox_worker() -> asyncio.Task:
 
 
 def worker_running() -> bool:
-    """False once a started worker has stopped; True before it starts (nothing has failed)."""
-    return _worker is None or not _worker.done()
+    """False until it has started too: a startup that failed never starts it."""
+    return _worker is not None and not _worker.done()
 
 
 async def run_outbox_worker() -> None:

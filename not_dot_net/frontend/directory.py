@@ -989,7 +989,11 @@ def _render_tenure_row(tenure, is_admin: bool, on_refresh, person: User, current
 
             async def do_delete(t_id=tenure.id):
                 from not_dot_net.backend.tenure_service import delete_tenure as _del
-                await _del(t_id, actor=current_user)
+                try:
+                    await _del(t_id, actor=current_user)
+                except (ValueError, PermissionError) as exc:
+                    notify_error(exc)
+                    return
                 await log_audit(
                     "user", "delete_tenure",
                     actor_id=current_user.id, actor_email=current_user.email,
@@ -1045,16 +1049,20 @@ async def _tenure_add_dialog(person: User, current_user: User, on_refresh):
             except ValueError:
                 ui.notify(t("invalid_date"), color="negative")
                 return
-            await _add(
-                user_id=person.id,
-                status=status_input.value,
-                employer=employer_input.value,
-                start_date=start,
-                end_date=end,
-                notes=notes_input.value or None,
-                team=team_input.value or None,
-                actor=current_user,
-            )
+            try:
+                await _add(
+                    user_id=person.id,
+                    status=status_input.value,
+                    employer=employer_input.value,
+                    start_date=start,
+                    end_date=end,
+                    notes=notes_input.value or None,
+                    team=team_input.value or None,
+                    actor=current_user,
+                )
+            except (ValueError, PermissionError) as exc:
+                notify_error(exc)
+                return
             await log_audit(
                 "user", "add_tenure",
                 actor_id=current_user.id, actor_email=current_user.email,
@@ -1106,16 +1114,20 @@ async def _tenure_edit_dialog(tenure_id, person: User, current_user: User, on_re
             except ValueError:
                 ui.notify(t("invalid_date"), color="negative")
                 return
-            await _update(
-                tenure_id,
-                status=status_input.value,
-                employer=employer_input.value,
-                start_date=start,
-                end_date=end,
-                notes=notes_input.value or None,
-                team=team_input.value or None,
-                actor=current_user,
-            )
+            try:
+                await _update(
+                    tenure_id,
+                    status=status_input.value,
+                    employer=employer_input.value,
+                    start_date=start,
+                    end_date=end,
+                    notes=notes_input.value or None,
+                    team=team_input.value or None,
+                    actor=current_user,
+                )
+            except (ValueError, PermissionError) as exc:
+                notify_error(exc)
+                return
             await log_audit(
                 "user", "update_tenure",
                 actor_id=current_user.id, actor_email=current_user.email,

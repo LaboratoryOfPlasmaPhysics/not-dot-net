@@ -101,14 +101,14 @@ async def _completed_onboarding(user, data) -> WorkflowRequest:
 
 async def test_onboarding_records_the_team_from_the_request():
     user = await _user("newcomer-team@test.com", team="Administration")
-    req = await _completed_onboarding(user, {"status": "PhD", "employer": "CNRS", "team": "Theory"})
+    req = await _completed_onboarding(user, {"status": "PhD", "employer": "CNRS", "team": "Theory", "start_date": "2026-09-01"})
     await _record_tenure(req, TenureHookConfig(), user.id)
     assert (await list_tenures(user.id))[0].team == "Theory"
 
 
 async def test_onboarding_without_a_team_field_uses_the_persons_team():
     user = await _user("newcomer-noteam@test.com", team="Administration")
-    req = await _completed_onboarding(user, {"status": "PhD", "employer": "CNRS"})
+    req = await _completed_onboarding(user, {"status": "PhD", "employer": "CNRS", "start_date": "2026-09-01"})
     await _record_tenure(req, TenureHookConfig(), user.id)
     assert (await list_tenures(user.id))[0].team == "Administration"
 

@@ -82,11 +82,12 @@ def _password_input(label: str, marker: str) -> ui.input:
     )
 
 
-async def _local_account(username: str) -> Optional[User]:
+async def _local_accounts(username: str) -> list[User]:
+    """Normally one; an old duplicate must not make the page fail after the change."""
     async with session_scope() as session:
-        return (await session.execute(
+        return list(await session.scalars(
             select(User).where(func.lower(User.ldap_username) == username.lower())
-        )).scalar_one_or_none()
+        ))
 
 
 async def _change(username: str, old: str, new: str, user: Optional[User], client_ip: str) -> None:
@@ -101,11 +102,12 @@ async def _change(username: str, old: str, new: str, user: Optional[User], clien
         )
     except TimeoutError as exc:
         raise PasswordChangeError("unavailable") from exc
-    user = user or await _local_account(username)
-    if user is not None:
-        # Whoever held a session before the change must not keep it (SEC-4),
-        # logged in here or not: the expired-password path has no session.
-        await end_sessions(user.id)
+    accounts = await _local_accounts(username)
+    # Whoever held a session before the change must not keep it (SEC-4),
+    # logged in here or not: the expired-password path has no session.
+    for user_id in {a.id for a in accounts} | ({user.id} if user else set()):
+        await end_sessions(user_id)
+    user = user or next(iter(accounts), None)
     await log_audit(
         "auth", "password_change",
         actor_id=user.id if user else None,

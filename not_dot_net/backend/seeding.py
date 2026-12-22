@@ -128,13 +128,14 @@ async def _seed_fake_workflows(users: list) -> None:
             if seed["step"] == "request" and seed["action"] is None:
                 pass
             elif seed["action"] == "submit":
-                await submit_step(
+                req = await submit_step(
                     req.id,
                     creator.id,
                     "submit",
                     data={},
                     actor_user=creator_actor,
                 )
+                await _submit_as_newcomer(req, seed)
             elif seed["action"] == "approve":
                 req = await submit_step(
                     req.id,
@@ -145,14 +146,7 @@ async def _seed_fake_workflows(users: list) -> None:
                 )
                 approver = _choose_workflow_approver(rng, directors, creator)
                 approver_actor = _seed_actor(approver)
-                if seed["type"] == "onboarding" and seed["step"] in ("admin_validation", "done"):
-                    req = await submit_step(
-                        req.id,
-                        None,
-                        "submit",
-                        data=seed["data"],
-                        actor_token=req.token,
-                    )
+                await _submit_as_newcomer(req, seed)
                 await submit_step(
                     req.id, approver.id, "approve",
                     comment=seed.get("comment"),
@@ -169,14 +163,7 @@ async def _seed_fake_workflows(users: list) -> None:
                 )
                 approver = _choose_workflow_approver(rng, directors, creator)
                 approver_actor = _seed_actor(approver)
-                if seed["type"] == "onboarding" and seed["step"] == "rejected":
-                    req = await submit_step(
-                        req.id,
-                        None,
-                        "submit",
-                        data=seed["data"],
-                        actor_token=req.token,
-                    )
+                await _submit_as_newcomer(req, seed)
                 await submit_step(
                     req.id, approver.id, "reject",
                     comment=seed.get("comment"),
@@ -190,6 +177,26 @@ async def _seed_fake_workflows(users: list) -> None:
 
     if count:
         logger.info("Seeded %d workflow requests", count)
+
+
+async def _submit_as_newcomer(req, seed: dict) -> None:
+    """Fill in the newcomer's form for the onboardings seeded past that step."""
+    if seed["type"] != "onboarding" or seed["step"] not in ("admin_validation", "done", "rejected"):
+        return
+    from not_dot_net.backend.workflow_service import submit_step
+
+    await _mark_link_verified(req.id)
+    await submit_step(req.id, None, "submit", data=seed["data"], actor_token=req.link_token)
+
+
+async def _mark_link_verified(request_id) -> None:
+    """As if the newcomer had entered the emailed code: only its hash is stored."""
+    from not_dot_net.backend.workflow_models import WorkflowRequest
+
+    async with session_scope() as session:
+        req = await session.get(WorkflowRequest, request_id)
+        req.token_verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        await session.commit()
 
 
 async def _backdate_workflow_request(request_id, days: int) -> None:

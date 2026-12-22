@@ -67,7 +67,7 @@ DESTINATIONS = [
     Destination("pages", "pages", "article", lambda u, q: render_pages(u, open_slug=q.get("page"))),
     Destination("new_request", "new_request", "add_circle", lambda u, q: render_new_request(u),
                 permission="create_workflows", place="hidden", refresh_on_show=False),
-    Destination("operations", "operations", "monitor_heart", lambda u, q: render_operations(),
+    Destination("operations", "operations", "monitor_heart", lambda u, q: render_operations(u),
                 permission="manage_users", place="admin"),
     Destination("users", "user_management", "group", lambda u, q: render_user_management(u),
                 permission="manage_users", place="admin"),

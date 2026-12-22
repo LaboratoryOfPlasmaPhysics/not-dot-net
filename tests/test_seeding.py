@@ -102,7 +102,7 @@ async def test_seed_fake_workflows_submits_with_valid_actors(monkeypatch):
             }
         )
         if actor_id == creator.id:
-            return SimpleNamespace(id=request_id, token="target-token")
+            return SimpleNamespace(id=request_id, link_token="target-token")
         return SimpleNamespace(id=request_id, token=None)
 
     monkeypatch.setattr(workflow_service, "create_request", fake_create_request)
@@ -112,6 +112,11 @@ async def test_seed_fake_workflows_submits_with_valid_actors(monkeypatch):
         backdated.append({"request_id": request_id, "days": days})
 
     monkeypatch.setattr(seeding, "_backdate_workflow_request", fake_backdate_workflow_request)
+
+    async def fake_mark_link_verified(request_id):
+        return None
+
+    monkeypatch.setattr(seeding, "_mark_link_verified", fake_mark_link_verified)
 
     await _seed_fake_workflows([creator, approver])
 

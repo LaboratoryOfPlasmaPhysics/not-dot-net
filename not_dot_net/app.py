@@ -100,15 +100,6 @@ def create_app(
             from not_dot_net.backend.seeding import seed_fake_users
             await seed_fake_users()
 
-        from not_dot_net.backend.vocabularies import ensure_default_term_labels, ensure_vocabularies_seeded
-        await ensure_vocabularies_seeded()
-        await ensure_default_term_labels()
-        logger.info("Vocabularies seeded")
-
-        from not_dot_net.backend.mail_outbox import start_outbox_worker
-        _outbox_task["task"] = start_outbox_worker()
-        logger.info("Mail outbox worker started")
-
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
         scheduler = AsyncIOScheduler()
         add_scheduled_jobs(scheduler)
@@ -116,12 +107,19 @@ def create_app(
         _scheduler["scheduler"] = scheduler
         logger.info("Maintenance scheduler started")
 
+        # After the scheduler: /healthz watches this worker, so it vouches for both.
+        from not_dot_net.backend.mail_outbox import start_outbox_worker
+        _outbox_task["task"] = start_outbox_worker()
+        logger.info("Mail outbox worker started")
+
         from not_dot_net.backend.auth.ldap import start_connection_reaper
         start_connection_reaper()
+
+        from not_dot_net.backend.vocabularies import ensure_default_term_labels, ensure_vocabularies_seeded
+        await run_startup_steps(ensure_vocabularies_seeded, ensure_default_term_labels)
         if not dev_mode:
             from not_dot_net.frontend.setup_wizard import announce_setup_link
-            await announce_setup_link()
-            await _log_broken_settings()
+            await run_startup_steps(announce_setup_link, _log_broken_settings)
         logger.info("Startup complete")
 
     async def shutdown():
@@ -180,6 +178,16 @@ def create_app(
 
     setup_public_pages()
     setup_change_password()
+
+
+async def run_startup_steps(*steps) -> None:
+    """Run each step; one that fails (a stored setting that no longer loads) is
+    logged and must not take the next ones with it."""
+    for step in steps:
+        try:
+            await step()
+        except Exception:
+            logger.exception("Startup step %s failed", step.__name__)
 
 
 async def upload_ceiling_bytes(path: str = "") -> int:

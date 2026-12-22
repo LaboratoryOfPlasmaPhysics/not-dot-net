@@ -32,6 +32,7 @@ ERROR_TRANSLATIONS: dict[str, dict[str, str]] = {"fr": {
         "Une réservation tombe dans cette période : annulez-la avant de retirer l'offre",
     # Employment history
     "Tenure end date cannot be before start date": "La fin d'une période d'emploi ne peut pas précéder son début",
+    "The request has no start date": "La demande n'a pas de date de début",
     "Tenure periods cannot overlap": "Les périodes d'emploi ne peuvent pas se chevaucher",
     # Public pages and floor plans
     "Invalid slug: use lowercase letters, numbers, and hyphens only":

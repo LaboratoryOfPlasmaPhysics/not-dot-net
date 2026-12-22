@@ -214,21 +214,46 @@ def _resource_status_context(*, user, resource, subject_line, headline, bookings
     }
 
 
-async def _current_booking_user(session, resource_id: uuid.UUID, today: date) -> User | None:
-    """The user of the active booking (start ≤ today ≤ end — end_date is the
-    hand-back day, so its user is still current then); else the nearest
-    upcoming booking; else None."""
-    result = await session.execute(
-        select(Booking, User)
-        .join(User, Booking.user_id == User.id)
-        .where(Booking.resource_id == resource_id, Booking.end_date >= today)
-        .order_by(Booking.start_date)
+async def _on_loan(session, resource_id: uuid.UUID, today: date) -> Booking | None:
+    """The booking whose user has the resource, however late they are."""
+    not_returned = (
+        select(Booking)
+        .where(Booking.resource_id == resource_id, Booking.returned_on.is_(None))
+        .limit(1)
     )
-    rows = list(result.all())
-    for booking, user in rows:
-        if booking.start_date <= today:
-            return user
-    return rows[0][1] if rows else None
+    picked_up = await session.scalar(
+        not_returned.where(Booking.picked_up_on.is_not(None)).order_by(Booking.picked_up_on.desc())
+    )
+    # Picked up before pickups were recorded: the latest one that had started.
+    return picked_up or await session.scalar(
+        not_returned.where(Booking.start_date <= today).order_by(Booking.start_date.desc())
+    )
+
+
+async def _next_to_serve(session, resource_id: uuid.UUID, today: date) -> Booking | None:
+    """The current or nearest booking not handed back yet (end_date is the hand-back day)."""
+    return await session.scalar(
+        select(Booking)
+        .where(Booking.resource_id == resource_id, Booking.end_date >= today, Booking.returned_on.is_(None))
+        .order_by(Booking.start_date)
+        .limit(1)
+    )
+
+
+async def _booking_concerned(session, resource_id: uuid.UUID, old: ResourceStatus,
+                             new: ResourceStatus, today: date) -> Booking | None:
+    """Whose booking this status change is about; records the pickup and the return on it."""
+    if old is not ResourceStatus.IN_USE:
+        booking = await _next_to_serve(session, resource_id, today)
+        if booking is not None and new is ResourceStatus.IN_USE:
+            booking.picked_up_on = today
+        return booking
+    booking = await _on_loan(session, resource_id, today)
+    if booking is not None and new is ResourceStatus.RETURNED:
+        booking.returned_on = today
+    elif booking is not None:
+        booking.picked_up_on = None  # broken while on loan: theirs again once repaired
+    return booking
 
 
 async def _out_of_service_recipients(session) -> list[User]:
@@ -245,12 +270,10 @@ async def _booking_email_env() -> tuple[str, str, str]:
 
 
 async def _notify_status_change(resource: Resource, new_status: ResourceStatus,
-                                today: date) -> None:
+                                booking_user: User | None) -> None:
     from not_dot_net.backend.email_templates import render_email
     app_name, bookings_url, app_url = await _booking_email_env()
     async with session_scope() as session:
-        booking_user = await _current_booking_user(session, resource.id, today)
-
         if new_status in _STATUS_NOTICE:
             if booking_user is None or not booking_user.email:
                 return
@@ -302,6 +325,8 @@ async def set_resource_status(resource_id: uuid.UUID, new_status, actor=None,
                              current=current.value, target=target.value)
         old = resource.status
         resource.status = target.value
+        booking = await _booking_concerned(session, resource_id, current, target, today)
+        booking_user = await session.get(User, booking.user_id) if booking else None
         await session.commit()
         await session.refresh(resource)
 
@@ -312,7 +337,7 @@ async def set_resource_status(resource_id: uuid.UUID, new_status, actor=None,
         target_type="resource", target_id=resource_id,
         detail=f"{old}→{target.value}",
     )
-    await _notify_status_change(resource, target, today)  # implemented in Task 3
+    await _notify_status_change(resource, target, booking_user)
     return resource
 
 

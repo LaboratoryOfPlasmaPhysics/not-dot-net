@@ -35,7 +35,7 @@ from not_dot_net.backend.permissions import (
     permission,
     users_with_permission,
 )
-from not_dot_net.backend.tenure_service import add_tenure, close_tenure, tenure_running_on
+from not_dot_net.backend.tenure_service import add_tenure
 from not_dot_net.backend.workflow_ad_account import handle_ad_account_creation
 from not_dot_net.backend.workflow_config import workflows_config
 from not_dot_net.backend.workflow_effects import (
@@ -210,6 +210,23 @@ async def _get_workflow_config(workflow_type: str):
     return wf
 
 
+def _target_email(wf, data: dict) -> str | None:
+    raw = data.get(wf.target_email_field) if wf.target_email_field else None
+    return raw.strip().lower() if isinstance(raw, str) and raw else None
+
+
+def _follow_corrected_target(req: WorkflowRequest, wf, submitted: dict) -> None:
+    """The requester corrected who the request is for: links go to the new address,
+    and the account found by the old one no longer applies."""
+    corrected = _target_email(wf, submitted)
+    if corrected is None or corrected == req.target_email:
+        return
+    req.target_email = corrected
+    found_by_old = wf.tenure.returning_user_field if wf.tenure else None
+    if found_by_old not in submitted:
+        req.data = {k: v for k, v in req.data.items() if k != found_by_old}
+
+
 async def create_request(
     workflow_type: str,
     created_by: uuid.UUID,
@@ -222,10 +239,7 @@ async def create_request(
 
     # Resolve target_email from data if configured. Normalize case so that
     # `user.email == target_email` works regardless of how the value was typed.
-    target_email = None
-    if wf.target_email_field:
-        raw = data.get(wf.target_email_field)
-        target_email = raw.strip().lower() if isinstance(raw, str) and raw else None
+    target_email = _target_email(wf, data)
 
     async with session_scope() as session:
         req = WorkflowRequest(
@@ -288,15 +302,6 @@ async def _resolve_tenure_subject(req: WorkflowRequest, hook) -> uuid.UUID | Non
     return target.id if target else None
 
 
-async def _close_previous_open_tenure(user_id: uuid.UUID, start_date: dt_date) -> None:
-    """A returning person's previous contract is often still running (nobody
-    closed the internship before the PhD, or a fixed-term one ends later): it
-    ends the day before the new one."""
-    previous = await tenure_running_on(user_id, start_date)
-    if previous is not None:
-        await close_tenure(previous.id, start_date - timedelta(days=1), actor=SYSTEM_ACTOR)
-
-
 async def _record_tenure_or_report(req: WorkflowRequest, hook) -> None:
     """The request is already completed, so a tenure that can't be recorded
     must not fail it, but must not vanish into the server log either."""
@@ -327,14 +332,18 @@ async def _record_tenure(req: WorkflowRequest, hook, user_id: uuid.UUID) -> None
     if not status or not employer:
         return
 
-    start_date = _request_date(req, hook.start_date_field) or dt_date.today()
+    start_date = _request_date(req, hook.start_date_field)
+    if start_date is None:
+        # Guessing today would end the person's current contract on the wrong day.
+        raise ValueError("The request has no start date")
     end_date = _request_date(req, hook.end_date_field)
     if end_date is not None and end_date < start_date:
         end_date = None
 
     # SYSTEM_ACTOR, not the approver: recording the tenure is a consequence of
     # the workflow completing, and the approver need not hold manage_users.
-    await _close_previous_open_tenure(user_id, start_date)
+    # A returning person's previous contract is often still running (nobody closed
+    # the internship before the PhD, or a fixed-term one ends later).
     await add_tenure(
         user_id=user_id,
         status=status,
@@ -343,6 +352,7 @@ async def _record_tenure(req: WorkflowRequest, hook, user_id: uuid.UUID) -> None
         end_date=end_date,
         team=req.data.get(hook.team_field) or await _current_team(user_id),
         actor=SYSTEM_ACTOR,
+        ends_running=True,
     )
 
 
@@ -432,6 +442,8 @@ async def submit_step(
             merged = dict(req.data)
             merged.update(data)
             req.data = merged
+            if step_cfg.assignee == "requester":
+                _follow_corrected_target(req, wf, data)
 
         # Log event
         event = WorkflowEvent(

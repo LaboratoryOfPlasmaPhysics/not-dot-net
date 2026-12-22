@@ -8,7 +8,14 @@ Still-open items of `review-2026-12-21.md` are not repeated.
 
 ## Status
 
-N8 fixed 2026-12-22: the newcomer form ignores the switch. The rest is open.
+All fixed 2026-12-22 except N7 (how long form data is kept), left as is by decision.
+Tests: `tests/test_review_2026_12_21_second.py`, `tests/test_people_suggestions.py`.
+
+- N2 also: a request without a start date no longer uses today; it records nothing.
+  Refused contracts are listed in Operations until someone marks them as done.
+- N3 is the documented procedure only. The real backup still has to be checked.
+- N4 adds two columns to bookings (migration 0030): actual pickup and return days.
+- N1 does not merge accounts that are already duplicated.
 
 ## Findings
 
@@ -23,7 +30,7 @@ N8 fixed 2026-12-22: the newcomer form ignores the switch. The rest is open.
 | N7 | Medium, decision | Retention covers files only. Address, phones and emergency contact stay forever in the request and in each history event, even for rejected or cancelled requests. | `backend/retention.py`, `backend/workflow_service.py:436` | Read |
 | N8 | Low, latent | "Suggest lab members" can be switched on for a field of the newcomer step. Nothing was exposed: it needed an admin to do that, and a valid link and email code to see it. The page would then have sent every member's name or email, ex-staff included. None of the 4 fields enabled in production is recorded as being on that step. | `frontend/workflow_step.py:299` | Reproduced (function level) |
 | N9 | Low, latent | If a step is sent back to the requester and they correct the target email, the request keeps the old address. No default workflow does this. | `backend/workflow_service.py:431` | Reproduced |
-| N10 | Low, dev only | Dev seeding stops at the newcomer step: it submits with the stored hash instead of the link, since 0d75112. No finished onboarding in dev data. | `backend/seeding.py` | Reproduced |
+| N10 | Low, dev only | Dev seeding stops at the newcomer step: it submits with the stored hash instead of the link, since 0d75112. Onboardings now reach the IT step; finishing one needs a real AD. | `backend/seeding.py` | Reproduced |
 
 ## Project
 

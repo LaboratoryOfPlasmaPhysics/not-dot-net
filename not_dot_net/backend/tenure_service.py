@@ -6,11 +6,12 @@ them. The workflow engine records a tenure with no acting user and passes
 """
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import Date, ForeignKey, String, func, or_, select
 from sqlalchemy.orm import Mapped, MappedAsDataclass, mapped_column
 
+from not_dot_net.backend.audit import log_audit
 from not_dot_net.backend.db import Base, session_scope
 from not_dot_net.backend.permissions import check_permission
 
@@ -75,17 +76,23 @@ async def add_tenure(
     notes: str | None = None,
     team: str | None = None,
     actor=None,
+    ends_running: bool = False,
 ) -> UserTenure:
+    """Record a contract. `ends_running`: the one running on `start_date` ends
+    the day before, in the same transaction, so a refusal changes nothing."""
     await check_permission(actor, MANAGE_USERS)
     _validate_tenure_dates(start_date, end_date)
+    ended = None
     async with session_scope() as session:
         # NOT locked: add_tenure runs inside submit_step's still-open session
-        # (workflow_service._create_tenure_from_onboarding), and taking a row
+        # (workflow_service._record_tenure), and taking a row
         # lock from a nested session deadlocks against it. Closing the
         # read-all-then-insert race properly means either restructuring that
         # post-commit block or a PostgreSQL daterange exclusion constraint —
         # both bigger than a race that needs two admins filing tenures for the
         # same person in the same instant.
+        if ends_running:
+            ended = await _end_running_tenure(session, user_id, start_date)
         await _ensure_no_overlap(session, user_id, start_date, end_date)
         tenure = UserTenure(
             user_id=user_id,
@@ -99,7 +106,21 @@ async def add_tenure(
         session.add(tenure)
         await session.commit()
         await session.refresh(tenure)
-        return tenure
+    if ended:
+        await log_audit("user", "tenure_ended_early", actor_id=getattr(actor, "id", None),
+                        target_type="user", target_id=user_id, detail=ended)
+    return tenure
+
+
+async def _end_running_tenure(session, user_id: uuid.UUID, start_date: date) -> str | None:
+    """End the contract running on `start_date` the day before (not committed).
+    Returns what changed: the replaced end date is stored nowhere else."""
+    running = await session.scalar(_running_on(user_id, start_date))
+    if running is None:
+        return None
+    replaced = running.end_date
+    running.end_date = start_date - timedelta(days=1)
+    return f"{running.status} from {running.start_date}: end {replaced or 'open'} -> {running.end_date}"
 
 
 async def close_tenure(tenure_id: uuid.UUID, end_date: date, actor=None) -> UserTenure:
@@ -139,21 +160,19 @@ async def current_tenure(user_id: uuid.UUID) -> UserTenure | None:
         return result.scalar_one_or_none()
 
 
-async def tenure_running_on(user_id: uuid.UUID, day: date) -> UserTenure | None:
-    """The contract that started before `day` and is still running on it,
+def _running_on(user_id: uuid.UUID, day: date):
+    """Selects the contract that started before `day` and is still running on it,
     open-ended or not."""
-    async with session_scope() as session:
-        result = await session.execute(
-            select(UserTenure)
-            .where(
-                UserTenure.user_id == user_id,
-                UserTenure.start_date < day,
-                (UserTenure.end_date == None) | (UserTenure.end_date >= day),  # noqa: E711
-            )
-            .order_by(UserTenure.start_date.desc())
-            .limit(1)
+    return (
+        select(UserTenure)
+        .where(
+            UserTenure.user_id == user_id,
+            UserTenure.start_date < day,
+            (UserTenure.end_date == None) | (UserTenure.end_date >= day),  # noqa: E711
         )
-        return result.scalar_one_or_none()
+        .order_by(UserTenure.start_date.desc())
+        .limit(1)
+    )
 
 
 async def avg_duration_by_status() -> dict[str, dict]:

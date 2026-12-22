@@ -683,13 +683,39 @@ async def sync_user_from_ldap(user_id: uuid.UUID, info: LdapUserInfo) -> None:
     Local-only fields (employment_status, start_date, end_date) are untouched.
     """
     from not_dot_net.backend.db import User, session_scope
+    from sqlalchemy import func, select
 
     async with session_scope() as session:
         user = await session.get(User, user_id)
         if user is None:
             return
-        _apply_ldap_info(user, info)
+        taken = await session.scalar(
+            select(User.id).where(func.lower(User.email) == info.email.strip().lower(), User.id != user_id)
+        )
+        if taken:
+            logger.warning("AD email %s of '%s' already belongs to account %s; %s keeps its own",
+                           info.email, info.sam_account_name, taken, user_id)
+        _apply_ldap_info(user, info, keep_email=bool(taken))
         await session.commit()
+
+
+async def find_local_account(info: LdapUserInfo):
+    """The local user who may log in with this AD account, or None for a new person.
+
+    Same matching as the bulk sync. Raises PermissionError when the email is that
+    of an account AD may not take over."""
+    from not_dot_net.backend.db import User, session_scope
+    from sqlalchemy import func, or_, select
+
+    async with session_scope() as session:
+        candidates = list(await session.scalars(select(User).where(or_(
+            func.lower(User.email) == info.email.strip().lower(),
+            func.lower(User.ldap_username) == (info.sam_account_name or "").lower(),
+        ))))
+    match = _match_existing_user(info, _by_sam(candidates), {u.email.lower(): u for u in candidates})
+    if match is _CONFLICT:
+        raise PermissionError(f"AD account {info.sam_account_name!r} matches a local account by email only")
+    return match
 
 
 async def provision_ldap_user(user_info: LdapUserInfo, default_role: str) -> "User":
@@ -820,9 +846,13 @@ def _ldap_fields(info: LdapUserInfo) -> dict:
     return fields
 
 
-def _apply_ldap_info(user, info: LdapUserInfo) -> None:
-    """Copy AD-owned attributes onto a User. Local-only fields are untouched."""
-    for user_field, value in _ldap_fields(info).items():
+def _apply_ldap_info(user, info: LdapUserInfo, *, keep_email: bool = False) -> None:
+    """Copy AD-owned attributes onto a User. Local-only fields are untouched.
+    `keep_email`: AD's address already belongs to another account."""
+    fields = _ldap_fields(info)
+    if keep_email:
+        del fields["email"]
+    for user_field, value in fields.items():
         setattr(user, user_field, value)
     user.ldap_dn = info.dn
     user.is_active = info.is_active
@@ -870,7 +900,7 @@ async def sync_all_from_ldap(
     # from discarding everything already applied.
     async with session_scope() as session:
         users_by_email = await _existing_users_by_email(session)
-        users_by_sam = {u.ldap_username.lower(): u for u in users_by_email.values() if u.ldap_username}
+        users_by_sam = _by_sam(users_by_email.values())
         local_users = list({id(u): u for u in users_by_email.values()}.values())
         seen: set[int] = set()
         pending = 0
@@ -885,14 +915,20 @@ async def sync_all_from_ldap(
                 result.errors.append(f"{info.email}: local account is a superuser or linked to another AD account")
                 logger.warning("AD sync: '%s' matches a local account AD may not link (superuser or other sAMAccountName)", info.email)
                 continue
+            holder = users_by_email.get(info.email.lower())
+            # Its own email may have changed earlier in this run, which frees the address.
+            taken = match is not None and holder not in (None, match) and holder.email.lower() == info.email.lower()
+            if taken:
+                result.errors.append(f"{info.email}: already used by another account; {match.email} keeps its own")
             if match is not None:
-                _apply_ldap_info(match, info)
+                _apply_ldap_info(match, info, keep_email=taken)
                 result.synced += 1
             else:
                 match = _new_ldap_user(info, default_role)
                 session.add(match)
                 result.provisioned += 1
-            users_by_email[info.email.lower()] = match
+            if not taken:
+                users_by_email[info.email.lower()] = match
             if info.sam_account_name:
                 users_by_sam[info.sam_account_name.lower()] = match
             seen.add(id(match))
@@ -913,17 +949,26 @@ async def sync_all_from_ldap(
 _CONFLICT = object()
 
 
+def _by_sam(users) -> dict:
+    """Users keyed by lowercased sAMAccountName; between duplicates, an active one."""
+    return {u.ldap_username.lower(): u
+            for u in sorted(users, key=lambda u: u.is_active) if u.ldap_username}
+
+
 def _match_existing_user(info: LdapUserInfo, users_by_sam: dict, users_by_email: dict):
     """The local user an AD entry belongs to, None for a new one, or _CONFLICT.
 
-    sAMAccountName first: it survives a mail change. Email only links an
+    sAMAccountName first: it survives a mail change; if two accounts share it,
+    the one that also has the email. Email alone only links an
     account not yet tied to another sAMAccountName, and never a superuser's
     (same rule as login: anyone able to set `mail` would take it over).
     """
     sam = (info.sam_account_name or "").lower()
+    by_email = users_by_email.get(info.email.strip().lower())
+    if sam and by_email is not None and (by_email.ldap_username or "").lower() == sam:
+        return by_email
     if sam and sam in users_by_sam:
         return users_by_sam[sam]
-    by_email = users_by_email.get(info.email.lower())
     if by_email is None:
         return None
     if by_email.ldap_username:
