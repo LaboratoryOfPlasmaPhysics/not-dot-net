@@ -160,6 +160,10 @@ Shared look and behaviour (UX review 2026-12-22):
 - New request is a tab of tiles (plain links) plus one page per form. A tile's sentence and icon are `WorkflowConfig.description` / `icon`; defaults live in `default_workflows.TILES` and also fill settings saved before the fields existed.
 - Custom pages may declare a `language`; two pages sharing a `translation_group` are versions of one page (set only through `link_translation`). Reader-facing lists go through `for_reader()`; addresses open the reader's version unless `?exact=1`. Drafts are collapsed among themselves only, so one whose translation is already published stays listed. Section names are translated by a glossary (`section_names_config`, edited from the Pages tab); one without an entry shows as typed in every language.
 - Text searches compare `backend/text.plain()` on both sides, so accents and case never matter.
+- `frontend/search.py` is the header search. Each group loads only what that person may already see; a new kind of content is one loader added to `load_groups`.
+- Details of a card open in `widgets.SidePanel` (People, Bookings), never inside the card.
+- `_render_form` returns `on_screen()`, the values typed but not saved; the mail and LDAP tests use it and re-check the right on each click.
+- A new permission needs `perm_<key>` and `perm_<key>_help` in both languages (a test checks).
 - A page with several forms (Settings) names each one: `guard_unsaved(widgets, form=key)` / `nothing_unsaved(key)`.
 - A vocabulary is deleted only through `vocabulary_usage.delete_vocabulary`, which refuses one that a form or the app reads.
 - `User.other_phones` is comma-separated here and multi-valued in AD (`otherTelephone`); AD writes go through `ldap.modify_payload()`.

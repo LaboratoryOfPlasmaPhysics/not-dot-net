@@ -30,6 +30,7 @@ from not_dot_net.backend.page_service import (
     update_page,
 )
 from not_dot_net.backend.permissions import check_permission, has_permissions
+from not_dot_net.backend.text import plain
 from not_dot_net.frontend.i18n import get_locale, t
 from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.page_content import language_tag, page_markdown, section_block
@@ -61,12 +62,12 @@ def _section_names(pages) -> list[str]:
 
 def page_matches(pages, query: str) -> list:
     """Pages whose title holds the query, then those whose text does."""
-    q = query.strip().casefold()
+    q = plain(query).strip()
     if not q:
         return list(pages)
-    by_title = [p for p in pages if q in p.title.casefold()]
+    by_title = [p for p in pages if q in plain(p.title)]
     in_title = {id(p) for p in by_title}
-    return by_title + [p for p in pages if id(p) not in in_title and q in p.content.casefold()]
+    return by_title + [p for p in pages if id(p) not in in_title and q in plain(p.content)]
 
 
 def render(user: User, open_slug: str | None = None):

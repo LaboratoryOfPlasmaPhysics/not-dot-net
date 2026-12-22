@@ -18,6 +18,7 @@ from not_dot_net.frontend.bookings import render as render_bookings
 from not_dot_net.frontend.floorplan import render as render_floorplan
 from not_dot_net.frontend.operations import render as render_operations
 from not_dot_net.frontend.pages import render as render_pages
+from not_dot_net.frontend.search import search_button
 from not_dot_net.frontend.services import render as render_services
 from not_dot_net.frontend.statistics import render as render_statistics
 from not_dot_net.frontend.directory import render as render_directory
@@ -240,7 +241,7 @@ def _header(nav: _Navigation, user, logged_in: bool) -> None:
         ui.button(icon="menu", on_click=lambda: nav.drawer.toggle()).props(
             f'flat color=white aria-label="{t("open_menu")}"'
         ).classes("xs")
-        ui.label(t("app_name")).classes("text-h6 text-white text-weight-light")
+        ui.label(t("app_name")).classes("text-h6 text-white text-weight-light whitespace-nowrap")
         with ui.tabs().props("outside-arrows mobile-arrows align=left").classes("ml-4 min-w-0 flex-1 gt-xs") as tabs:
             for d in nav.placed("bar"):
                 tab = ui.tab(d.key, label=t(d.label_key), icon=d.icon)
@@ -249,6 +250,7 @@ def _header(nav: _Navigation, user, logged_in: bool) -> None:
         nav.tabs = tabs
         tabs.on_value_change(nav.on_change)
         with ui.row().classes("items-center no-wrap"):
+            search_button(user)
             _admin_menu(nav)
             language_toggle()
             _account_menu(user, logged_in)

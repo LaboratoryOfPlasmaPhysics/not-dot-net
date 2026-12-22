@@ -832,6 +832,11 @@ def _search_all_user_entries(cfg: LdapConfig, bind_username: str, bind_password:
         conn.unbind()
 
 
+async def count_directory_accounts(cfg: LdapConfig, bind_username: str, bind_password: str) -> int:
+    """How many accounts `cfg` finds, by the same bind and search as the full sync."""
+    return len(await asyncio.to_thread(_search_all_user_entries, cfg, bind_username, bind_password))
+
+
 _SYNC_BATCH_SIZE = 100
 
 

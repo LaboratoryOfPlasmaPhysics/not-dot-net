@@ -41,7 +41,6 @@ def ui_mocks():
     with (
         patch("not_dot_net.frontend.admin_settings.ui") as mock_ui,
         patch("not_dot_net.frontend.admin_settings.log_audit", new_callable=AsyncMock),
-        patch("not_dot_net.frontend.admin_settings.t", side_effect=lambda k: k),
     ):
         yield mock_ui
 
@@ -98,7 +97,7 @@ async def test_import_upload_summarizes_missing_result_counters(ui_mocks):
     import_all.assert_awaited_once_with(payload, replace=True, actor=ADMIN)
     ui_mocks.notify.assert_called_once()
     message = ui_mocks.notify.call_args.args[0]
-    assert message == "resources: 0 created, 0 updated, 0 skipped"
+    assert message == "Resources: 0 created, 0 updated, 0 skipped"
     assert ui_mocks.notify.call_args.kwargs["color"] == "positive"
 
 
@@ -122,7 +121,7 @@ async def test_import_upload_takes_a_zip_bundle_with_files(ui_mocks, tmp_path, m
 
     assert [p["slug"] for p in await export_pages()] == ["doc"]
     message = ui_mocks.notify.call_args.args[0]
-    assert "files: 1 stored, 0 skipped, 0 pages relinked" in message
+    assert "Files: 1 stored, 0 skipped, 0 pages relinked" in message
 
 
 async def test_import_upload_rejects_a_broken_zip(ui_mocks):

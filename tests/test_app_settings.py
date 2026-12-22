@@ -135,7 +135,7 @@ async def test_import_upload_logs_audit_on_success():
     with (
         patch("not_dot_net.frontend.admin_settings.ui") as mock_ui,
         patch("not_dot_net.frontend.admin_settings.log_audit", new_callable=AsyncMock) as audit,
-        patch("not_dot_net.frontend.admin_settings.t", side_effect=lambda k: k),
+        patch("not_dot_net.frontend.admin_settings.t", side_effect=lambda k, **_: k),
     ):
         await _handle_import_upload(_make_event(payload), replace=False, user=admin)
 
@@ -159,7 +159,7 @@ async def test_import_upload_does_not_audit_invalid_json():
     with (
         patch("not_dot_net.frontend.admin_settings.ui"),
         patch("not_dot_net.frontend.admin_settings.log_audit", new_callable=AsyncMock) as audit,
-        patch("not_dot_net.frontend.admin_settings.t", side_effect=lambda k: k),
+        patch("not_dot_net.frontend.admin_settings.t", side_effect=lambda k, **_: k),
     ):
         await _handle_import_upload(event, replace=False, user=admin)
 

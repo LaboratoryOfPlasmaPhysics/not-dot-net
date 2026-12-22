@@ -25,7 +25,9 @@ from not_dot_net.backend.schemas import UserUpdate
 from not_dot_net.backend.users import current_active_user_optional, get_user_manager
 from not_dot_net.frontend.i18n import format_datetime, get_locale, labelled, t
 from not_dot_net.frontend.errors import notify_error
-from not_dot_net.frontend.widgets import activatable, confirm_dialog, date_input, options_with, show_password_once
+from not_dot_net.frontend.widgets import (
+    SidePanel, activatable, confirm_dialog, date_input, options_with, show_password_once,
+)
 from not_dot_net.backend.permissions import (
     MANAGE_ROLES, check_permission, has_permissions, is_superuser_now, permission,
 )
@@ -242,15 +244,18 @@ def render(current_user: User, focus_id: str | None = None):
         search = ui.input(placeholder=t("search_placeholder")).props(
             "outlined dense clearable"
         ).classes("flex-grow")
+        team_filter = ui.select({"": t("all_teams")}, value="", label=t("team")).props(
+            "outlined dense").classes("min-w-[180px]").mark("team-filter")
         show_inactive = ui.switch(t("show_inactive"), value=False).classes("ml-auto")
 
+    count = ui.label().classes("text-sm text-grey-8 mb-2").props("aria-live=polite")
     card_container = ui.element("div").classes(
-        "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 w-full items-start"
+        "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-4 w-full items-start"
     )
     no_match = ui.label(t("directory_no_match")).classes("text-grey-8")
     no_match.set_visibility(False)
 
-    state = {"expanded_id": None, "details": {}, "toggles": {}}
+    state = {"panel": SidePanel(), "openers": {}, "focus_id": focus_id}
 
     async def refresh():
         nonlocal is_admin
@@ -258,9 +263,10 @@ def render(current_user: User, focus_id: str | None = None):
         show_inactive.set_visibility(is_admin)
         people = await _load_people(include_inactive=is_admin and show_inactive.value)
         photo_sizes = await _photo_sizes()
-        state["expanded_id"] = None
-        state["details"] = {}
-        state["toggles"] = {}
+        state["openers"] = {}
+        teams = sorted({p.team for p in people if p.team}, key=plain)
+        team_filter.set_options({"": t("all_teams"), **{team: team for team in teams}},
+                                value=team_filter.value if team_filter.value in teams else "")
         card_container.clear()
         with card_container:
             for person in people:
@@ -269,25 +275,28 @@ def render(current_user: User, focus_id: str | None = None):
         await _open_focused(people)
 
     async def _open_focused(people):
-        # Every refresh reopens it: the URL names this person, and the shell
-        # refreshes the tab again right after the page loads.
-        target = next((p for p in people if str(p.id) == focus_id), None)
+        # Once: coming back to the tab must not open the panel again.
+        target = next((p for p in people if str(p.id) == state["focus_id"]), None)
         if target is None:
             return
+        state["focus_id"] = None
         search.set_value(target.full_name or target.email)
-        await state["toggles"][target.id]()
+        await state["openers"][target.id]()
 
     def filter_cards():
         query = plain(search.value or "").strip()
         shown = 0
         for child in card_container.default_slot.children:
             if hasattr(child, "_person_search_text"):
-                visible = (not query) or (query in child._person_search_text)
+                visible = query in child._person_search_text and team_filter.value in ("", child._person_team)
                 child.set_visibility(visible)
                 shown += visible
-        no_match.set_visibility(bool(query) and shown == 0)
+        no_match.set_visibility(bool(query or team_filter.value) and shown == 0)
+        count.set_text(t("people_count_one") if shown == 1 else t("people_count", count=shown))
 
+    state["refresh"] = refresh
     search.on_value_change(lambda _: filter_cards())
+    team_filter.on_value_change(lambda _: filter_cards())
     show_inactive.on_value_change(lambda _: refresh())
 
     ui.timer(0, refresh, once=True)
@@ -324,24 +333,32 @@ def _phone_link(phone: str):
     return ui.link(phone, _dial_href(phone)).classes("ndn-tap")
 
 
+def person_search_text(person: User) -> str:
+    phones = _phones(person)
+    return plain(" ".join([
+        person.full_name or "", person.email, person.team or "", person.office or "",
+        person.title or "", person.employment_status or "", person.company or "",
+        *phones, *map(_dial_href, phones),
+    ]))
+
+
+async def _person_gone(state: dict) -> None:
+    """Deleted, or (de)activated: this view of them is no longer true."""
+    if "panel" in state:
+        state["panel"].close()
+        await state["refresh"]()
+
+
 def _person_card(person: User, current_user: User, state: dict, photo_size: int | None = None):
     display_name = person.full_name or person.email
     phones = _phones(person)
-    search_text = plain(" ".join(
-        [
-            person.full_name or "", person.email,
-            person.team or "", person.office or "",
-            person.title or "", person.employment_status or "",
-            person.company or "",
-            *phones, *map(_dial_href, phones),
-        ]
-    ))
 
-    with ui.card() as card:
-        card._person_search_text = search_text
+    with ui.card().classes("max-sm:!p-2") as card:
+        card._person_search_text = person_search_text(person)
+        card._person_team = person.team
 
         header = ui.row().classes("items-center gap-3 cursor-pointer w-full").mark("person-card-header")
-        header.props("aria-expanded=false")
+        header.props("aria-haspopup=dialog")
         with header:
             if photo_size:
                 ui.image(photo_url(person.id, photo_size)).classes(
@@ -364,38 +381,20 @@ def _person_card(person: User, current_user: User, state: dict, photo_size: int 
                     ui.label(f"{t('office')} {person.office}").classes("text-sm text-gray-500")
                 duration = _format_duration(person)
                 if duration:
-                    ui.label(duration).classes("text-xs text-grey-8")
+                    ui.label(duration).classes("text-xs text-grey-8 gt-xs")
 
         if phones:
             # Under the header, not in it: a link inside a button can't be reached by a screen reader.
-            with ui.column().classes("gap-0 -mt-3").style(f"margin-left: {60 if photo_size else 74}px"):
+            with ui.column().classes("gap-0 -mt-3 gt-xs").style(f"margin-left: {60 if photo_size else 74}px"):
                 for phone in phones:
                     _phone_link(phone).classes("text-sm")
 
-        detail_container = ui.column().classes("w-full mt-2")
-        detail_container.set_visibility(False)
-        state["details"][person.id] = detail_container
+        async def open_panel():
+            body = state["panel"].open(display_name)
+            await _render_detail(body, person, current_user, state)
 
-        headers = state.setdefault("headers", {})
-        headers[person.id] = header
-
-        async def toggle_expand():
-            currently_expanded = state["expanded_id"]
-            if currently_expanded == person.id:
-                detail_container.set_visibility(False)
-                state["expanded_id"] = None
-                header.props("aria-expanded=false")
-            else:
-                if currently_expanded and currently_expanded in state["details"]:
-                    state["details"][currently_expanded].set_visibility(False)
-                    headers[currently_expanded].props("aria-expanded=false")
-                detail_container.set_visibility(True)
-                state["expanded_id"] = person.id
-                header.props("aria-expanded=true")
-                await _render_detail(detail_container, person, current_user, state)
-
-        activatable(header, toggle_expand)
-        state["toggles"][person.id] = toggle_expand
+        activatable(header, open_panel)
+        state["openers"][person.id] = open_panel
 
 
 async def _render_detail(container, person: User, current_user: User, state: dict):
@@ -405,6 +404,10 @@ async def _render_detail(container, person: User, current_user: User, state: dic
 
     with container:
         ui.separator()
+        if person.team:
+            ui.label(labelled(t('team'), person.team)).classes("text-sm")
+        if person.office:
+            ui.label(labelled(t('office'), person.office)).classes("text-sm")
         if phones := _phones(person):
             with ui.row().classes("items-center gap-x-2 gap-y-0"):
                 ui.label(labelled(t('phone'))).classes("text-sm")
@@ -479,7 +482,7 @@ async def _render_detail(container, person: User, current_user: User, state: dic
                                       color="warning", multi_line=True)
                             return
                         ui.notify(t("deleted", name=display), color="positive")
-                        container.parent_slot.parent.set_visibility(False)
+                        await _person_gone(state)
 
                     ui.button(t("delete"), on_click=do_delete).props(
                         "flat color=negative"
@@ -492,7 +495,7 @@ async def _render_detail(container, person: User, current_user: User, state: dic
 
         is_ad_user = person.auth_method == AuthMethod.LDAP and person.ldap_dn
         if current_user.is_superuser and is_ad_user and not is_own:
-            _render_ad_enable_disable_button(container, person, current_user)
+            _render_ad_enable_disable_button(person, current_user, lambda: _person_gone(state))
             _render_reset_password_button(person, current_user)
 
         if is_own or is_admin:
@@ -515,6 +518,8 @@ async def _render_edit(container, person: User, current_user: User, state: dict)
         dialog.close()
         updated = await _load_person(person.id) or person
         await _render_detail(container, updated, current_user, state)
+        if "refresh" in state:
+            await state["refresh"]()
 
     dialog.open()
     is_ldap = person.auth_method == AuthMethod.LDAP and person.ldap_dn
@@ -579,7 +584,7 @@ def _prompt_ad_credentials_then_save(person, current_user, save_callback):
     ))
 
 
-def _render_ad_enable_disable_button(container, person: User, current_user: User) -> None:
+def _render_ad_enable_disable_button(person: User, current_user: User, on_done) -> None:
     """Render an AD enable/disable button on the person detail card.
 
     Caller must already have verified `current_user.is_superuser`, the target
@@ -627,7 +632,7 @@ def _render_ad_enable_disable_button(container, person: User, current_user: User
             t("account_enabled" if enabling else "account_disabled", name=display),
             color="positive",
         )
-        container.parent_slot.parent.set_visibility(False)
+        await on_done()
 
     def open_creds_prompt() -> None:
         creds_dialog = ui.dialog()

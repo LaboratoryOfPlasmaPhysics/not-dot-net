@@ -30,7 +30,9 @@ from not_dot_net.backend.permissions import has_permissions
 from not_dot_net.backend.vocabularies import resolve_terms
 from not_dot_net.frontend.i18n import labelled, t
 from not_dot_net.frontend.errors import notify_error
-from not_dot_net.frontend.widgets import activatable, as_date_range, confirm_dialog, one_at_a_time, options_with
+from not_dot_net.frontend.widgets import (
+    SidePanel, activatable, as_date_range, confirm_dialog, one_at_a_time, options_with,
+)
 from not_dot_net.frontend.theme import heading
 
 RESOURCE_TYPES = ["desktop", "laptop", "office"]
@@ -391,9 +393,9 @@ async def _render_resource_list(outer_container, area, resources, user, is_admin
             )
 
     sites = [term.code for term in await resolve_terms("sites")]
-    state = {"expanded_id": None}
 
     with area:
+        panel = SidePanel()
         if not filtered:
             ui.label(t("no_equipment_match")).classes("text-grey-8")
             return
@@ -419,7 +421,7 @@ async def _render_resource_list(outer_container, area, resources, user, is_admin
             ):
                 for res in site_resources:
                     await _resource_card(
-                        outer_container, res, user, is_admin, state,
+                        outer_container, res, user, is_admin, panel,
                         is_available=availability.get(res.id, True),
                         booked_by=owner_labels.get(res.id),
                         book_range=date_range,
@@ -486,7 +488,7 @@ async def _load_active_users() -> list[User]:
         return list(result.scalars().all())
 
 
-async def _resource_card(outer_container, res, user, is_admin, state,
+async def _resource_card(outer_container, res, user, is_admin, panel,
                          is_available=True, booked_by=None, book_range=None):
     with ui.card().classes("cursor-pointer q-py-sm q-px-md").mark("resource-card") as card:
         with ui.row().classes("items-start justify-between w-full no-wrap"):
@@ -518,25 +520,13 @@ async def _resource_card(outer_container, res, user, is_admin, state,
             if not res.active:
                 ui.badge(t("retired"), color="grey-8")
 
-        detail = ui.column().classes("w-full mt-2")
-        detail.set_visibility(False)
-        detail.on("click.stop", js_handler="() => {}")
-
-        async def toggle(dc=detail, r=res, st=state):
-            if st["expanded_id"] == r.id:
-                dc.set_visibility(False)
-                st["expanded_id"] = None
-                return
-            st["expanded_id"] = r.id
-            dc.set_visibility(True)
-            dc.clear()
-            with dc:
-                ui.separator()
+        async def open_panel():
+            with panel.open(res.name):
                 await _render_resource_detail(
-                    outer_container, r, user, is_admin, book_range=book_range,
+                    outer_container, res, user, is_admin, book_range=book_range,
                 )
 
-        activatable(card, toggle, keys_on_self=True)
+        activatable(card, open_panel).props("aria-haspopup=dialog")
 
 
 async def _render_resource_detail(outer_container, res, user, is_admin, book_range=None):

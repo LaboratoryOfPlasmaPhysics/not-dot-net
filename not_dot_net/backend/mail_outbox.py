@@ -105,8 +105,8 @@ async def _send_one(row: MailOutbox, mail_cfg) -> None:
             row.next_attempt_at = now + BACKOFF[row.attempts - 1]
 
 
-async def send_test_mail(to: str) -> None:
-    """Send a synchronous test email to verify SMTP config.
+async def send_test_mail(to: str, mail_cfg=None) -> None:
+    """Send a synchronous test email to verify SMTP config (the stored one by default).
 
     Bypasses both dev_mode and the outbox queue: the admin is verifying
     that the SMTP server is reachable RIGHT NOW with current settings,
@@ -116,7 +116,7 @@ async def send_test_mail(to: str) -> None:
     from not_dot_net.backend.mail import mail_config
     from not_dot_net.config import org_config
 
-    mail_cfg = await mail_config.get()
+    mail_cfg = mail_cfg or await mail_config.get()
     org_cfg = await org_config.get()
     app_name = (org_cfg.app_name or "not-dot-net").strip() or "not-dot-net"
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")

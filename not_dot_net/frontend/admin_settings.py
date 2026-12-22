@@ -3,6 +3,7 @@
 import json
 import zipfile
 import logging
+from dataclasses import asdict
 from enum import Enum
 from functools import partial
 from typing import get_args, get_origin
@@ -21,9 +22,10 @@ from not_dot_net.backend.permissions import (
 from not_dot_net.backend.workflow_config import workflows_config
 from not_dot_net.config import services_config
 from not_dot_net.frontend.admin_email_templates import render as render_email_templates
+from not_dot_net.frontend.admin_ldap import render_ldap_sync, render_ldap_test
 from not_dot_net.frontend.admin_mail import render_mail_outbox, render_mail_test
 from not_dot_net.frontend.admin_roles import render as render_roles
-from not_dot_net.frontend.i18n import get_locale, labelled, t
+from not_dot_net.frontend.i18n import TRANSLATIONS, get_locale, labelled, t
 from not_dot_net.frontend.leaving import guard_unsaved, nothing_unsaved
 from not_dot_net.frontend.setting_texts import SETTING_TEXTS
 from not_dot_net.frontend.settings_menu import SUPERUSER, SettingsSection, render_settings_menu
@@ -110,19 +112,19 @@ async def _render_workflows(user):
 
 
 async def _render_mail(user):
-    await _render_config("mail", user)
-    render_mail_test(user)
+    render_mail_test(user, await _render_config("mail", user))
 
 
 async def _render_ldap(user):
-    await _render_config("ldap", user)
-    _render_ldap_sync(user)
+    render_ldap_test(user, await _render_config("ldap", user))
+    render_ldap_sync(user)
 
 
 async def _render_config(prefix: str, user):
+    """Returns what `_render_form` returns: a reader of the values on screen."""
     cfg_section = get_registry()[prefix]
     editor = _render_yaml_editor if _is_complex(cfg_section.schema) else _render_form
-    await editor(prefix, cfg_section, await cfg_section.get(), user)
+    return await editor(prefix, cfg_section, await cfg_section.get(), user)
 
 
 def _config_section(prefix: str, icon: str = "settings", render=None) -> SettingsSection:
@@ -184,79 +186,88 @@ def _shown(field_info, value):
     return value
 
 
+def _choice_label(value: str) -> str:
+    key = f"choice_{value}"
+    return t(key) if key in TRANSLATIONS["en"] else value
+
+
+def _field_widget(field_info, value, label: str):
+    annotation = field_info.annotation
+    if _widget_kind(field_info) == "weekdays":
+        return ui.select({day: t(f"weekday_{day}") for day in range(7)}, multiple=True,
+                         value=list(value or []), label=label).props("outlined dense use-chips").classes("w-full")
+    if annotation is bool:
+        return ui.switch(label, value=value)
+    if _is_enum(annotation):
+        return ui.select({m.value: _choice_label(m.value) for m in annotation}, label=label, value=value
+                         ).props("outlined dense").classes("w-full")
+    if annotation is int:
+        return ui.number(label, value=value).props("outlined dense").classes("w-56")
+    if _is_secret_field(field_info):
+        return ui.input(label, value="", placeholder=t("secret_keep_hint"), password=True
+                        ).props("outlined dense").classes("w-full")
+    if _is_list_int(annotation):
+        return chip_list_editor(_shown(field_info, value), label=label)
+    if annotation == list[str]:
+        return chip_list_editor(value, label=label)
+    if annotation == dict[str, list[str]]:
+        ui.label(label).classes("text-sm")
+        return keyed_chip_editor(value)
+    return ui.input(label, value=str(value)).props("outlined dense").classes("w-full")
+
+
+def _typed(field_info, value, stored):
+    """A widget's value as the schema wants it; a blank secret keeps the stored one."""
+    if field_info.annotation is int:
+        return int(value)
+    if _is_list_int(field_info.annotation):
+        return [int(item) for item in value if str(item).strip() != ""]
+    if _is_secret_field(field_info) and not value:
+        return stored
+    return value
+
+
 async def _render_form(prefix, cfg_section, current, user):
-    """Auto-generate form fields from Pydantic model."""
-    inputs = {}
+    """One widget per field of the schema. Returns an async reader of the values on screen."""
     schema = cfg_section.schema
-    data = current.model_dump()
-
-    for field_name, field_info in schema.model_fields.items():
-        annotation = field_info.annotation
-        value = data.get(field_name, field_info.default)
-
-        label, hint = _field_texts(prefix, field_name, field_info)
-
-        if _widget_kind(field_info) == "weekdays":
-            widget = ui.select({day: t(f"weekday_{day}") for day in range(7)}, multiple=True,
-                               value=list(value or []), label=label).props("use-chips").classes("w-full")
-        elif annotation is bool:
-            widget = ui.switch(label, value=value)
-        elif _is_enum(annotation):
-            options = {m.value: m.value for m in annotation}
-            widget = ui.select(options, label=label, value=value).classes("w-full")
-        elif annotation is int:
-            widget = ui.number(label, value=value)
-        elif annotation is str and _is_secret_field(field_info):
-            widget = ui.input(label, value="", placeholder=t("secret_keep_hint"), password=True).classes("w-full")
-        elif annotation is str:
-            widget = ui.input(label, value=value).classes("w-full")
-        elif _is_list_int(annotation):
-            widget = chip_list_editor([str(item) for item in value or []], label=label)
-        elif annotation == list[str]:
-            widget = chip_list_editor(value if isinstance(value, list) else [], label=label)
-        elif annotation == dict[str, list[str]]:
-            ui.label(label).classes("text-sm")
-            widget = keyed_chip_editor(value if isinstance(value, dict) else {})
-        else:
-            widget = ui.input(label, value=str(value)).classes("w-full")
-
-        widget.mark(field_name)
-        if hint:
+    inputs = {}
+    secret_notes = {}
+    with ui.column().classes("w-full max-w-xl gap-0"):
+        for field_name, field_info in schema.model_fields.items():
+            label, hint = _field_texts(prefix, field_name, field_info)
+            inputs[field_name] = _field_widget(field_info, getattr(current, field_name), label).mark(field_name)
             # Visible, not a tooltip: hover help doesn't exist on touch screens.
-            ui.label(hint).classes("text-xs text-grey-8 -mt-1 mb-2")
-        inputs[field_name] = widget
+            ui.label(hint or "").classes("text-xs text-grey-8 mt-1")
+            if _is_secret_field(field_info):
+                secret_notes[field_name] = ui.label().classes("text-xs text-weight-medium")
+            ui.element("div").classes("h-4")
 
     guard_unsaved(inputs.values(), form=prefix)
+
+    def note_secrets(config) -> None:
+        for field_name, note in secret_notes.items():
+            note.set_text(t("secret_stored") if getattr(config, field_name) else t("secret_missing"))
+
+    note_secrets(current)
 
     def show(config) -> None:
         for field_name, field_info in schema.model_fields.items():
             inputs[field_name].value = _shown(field_info, getattr(config, field_name))
+        note_secrets(config)
         nothing_unsaved(prefix)
+
+    async def on_screen():
+        stored = await cfg_section.get()
+        return schema.model_validate({
+            field_name: _typed(field_info, inputs[field_name].value, getattr(stored, field_name))
+            for field_name, field_info in schema.model_fields.items()
+        })
 
     async def save():
         if not await _may_manage_settings(user, prefix):
             return
         try:
-            stored = await cfg_section.get()
-            update = {}
-            for field_name, field_info in schema.model_fields.items():
-                widget = inputs[field_name]
-                annotation = field_info.annotation
-                if annotation is bool:
-                    update[field_name] = widget.value
-                elif annotation is int:
-                    update[field_name] = int(widget.value)
-                elif _is_list_int(annotation):
-                    update[field_name] = [int(item) for item in widget.value if str(item).strip() != ""]
-                elif annotation == list[str]:
-                    update[field_name] = list(widget.value)
-                elif annotation == dict[str, list[str]]:
-                    update[field_name] = widget.value
-                elif _is_secret_field(field_info) and not widget.value:
-                    update[field_name] = getattr(stored, field_name)
-                else:
-                    update[field_name] = widget.value
-            new_config = schema.model_validate(update)
+            new_config = await on_screen()
             await cfg_section.set(new_config)
             await log_audit("settings", "update", actor_id=user.id, actor_email=user.email, detail=f"section={prefix}")
             show(new_config)
@@ -280,6 +291,7 @@ async def _render_form(prefix, cfg_section, current, user):
     with ui.row():
         ui.button(t("save"), on_click=save).props("color=primary").mark("form-save")
         ui.button(t("reset_defaults"), on_click=reset_dlg.open).props("flat color=grey-8").mark("settings-reset")
+    return on_screen
 
 
 async def _render_yaml_editor(prefix, cfg_section, current, user):
@@ -367,10 +379,10 @@ def _render_import_export(user):
 
 def _summary_line(entity: str, counts: dict) -> str:
     if entity == "files":
-        return (f"files: {counts['stored']} stored, {counts['skipped']} skipped, "
-                f"{len(counts['relinked_pages'])} pages relinked")
-    return (f"{entity}: {counts.get('created', 0)} created, "
-            f"{counts.get('updated', 0)} updated, {counts.get('skipped', 0)} skipped")
+        return t("import_files_counts", stored=counts["stored"], skipped=counts["skipped"],
+                 relinked=len(counts["relinked_pages"]))
+    return t("import_counts", entity=t(f"import_{entity}"), created=counts.get("created", 0),
+             updated=counts.get("updated", 0), skipped=counts.get("skipped", 0))
 
 
 async def _import_zip_upload(e, *, replace: bool, user) -> dict | None:
@@ -455,67 +467,9 @@ async def _handle_personnel_import_upload(e, *, user):
         logger.exception("Personnel import failed")
         ui.notify(t("import_failed"), color="negative")
         return
-    ui.notify(str(summary), color="positive", multi_line=True)
+    ui.notify(t("personnel_import_done", **asdict(summary)), color="positive", multi_line=True)
     await log_audit(
         "settings", "import_personnel",
         actor_id=user.id, actor_email=user.email,
         detail=str(summary),
     )
-
-
-def _render_ldap_sync(user):
-    """Sync all AD users button — placed inside the LDAP settings expansion."""
-    ui.separator().classes("my-3")
-    ui.label(t("sync_ad_help")).classes("text-sm text-grey-8 mb-2")
-
-    def open_sync_dialog():
-        from not_dot_net.backend.auth.ldap import sync_all_from_ldap, LdapModifyError
-
-        dialog = ui.dialog()
-        with dialog, ui.card().classes("w-96"):
-            heading(t("sync_ad_users"))
-            username_input = ui.input(t("ad_admin_username")).props("outlined dense")
-            password_input = ui.input(t("password"), password=True).props("outlined dense")
-            error_label = ui.label("").classes("text-negative")
-            result_label = ui.label("").classes("text-sm")
-
-            async def do_sync():
-                bind_user = username_input.value.strip()
-                if not bind_user or not password_input.value:
-                    error_label.set_text(t("username_password_required"))
-                    return
-                error_label.set_text("")
-                result_label.set_text(t("sync_ad_running"))
-                try:
-                    result = await sync_all_from_ldap(bind_user, password_input.value)
-                except LdapModifyError as e:
-                    msg = str(e)
-                    error_label.set_text(
-                        t("ad_bind_failed") if "bind" in msg.lower() else msg
-                    )
-                    result_label.set_text("")
-                    return
-                summary = t("sync_ad_result",
-                            synced=result.synced,
-                            provisioned=result.provisioned,
-                            skipped=result.skipped,
-                            deactivated=result.deactivated)
-                if result.errors:
-                    summary += f"\n{t('sync_ad_errors', count=len(result.errors))}"
-                result_label.set_text(summary)
-                ui.notify(summary, color="positive", multi_line=True)
-                await log_audit(
-                    "settings", "ldap_sync",
-                    actor_id=user.id, actor_email=user.email,
-                    detail=f"synced={result.synced} provisioned={result.provisioned} "
-                           f"skipped={result.skipped} deactivated={result.deactivated} "
-                           f"errors={len(result.errors)}",
-                )
-
-            with ui.row():
-                ui.button(t("sync_ad_users"), on_click=do_sync).props("color=primary")
-                ui.button(t("cancel"), on_click=dialog.close).props("flat")
-
-        dialog.open()
-
-    ui.button(t("sync_ad_users"), icon="sync", on_click=open_sync_dialog).props("color=primary")

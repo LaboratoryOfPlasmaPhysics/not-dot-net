@@ -7,6 +7,7 @@ from datetime import date
 from nicegui import ui
 
 from not_dot_net.frontend.i18n import SUPPORTED_LOCALES, t
+from not_dot_net.frontend.theme import heading
 
 
 def activatable(element, on_activate, *, keys_on_self: bool = False):
@@ -185,6 +186,29 @@ def chip_list_editor(
     ).props('use-chips use-input outlined dense stack-label input-debounce=0').classes("w-full")
     return select
 
+
+
+class SidePanel:
+    """One item's details at the right edge of the page, over most of it on a phone."""
+
+    def __init__(self):
+        self._dialog = ui.dialog().props("position=right full-height").mark("side-panel")
+        with self._dialog, ui.card().classes("w-full sm:w-[30rem] max-w-full no-wrap overflow-auto"):
+            with ui.row().classes("w-full items-center justify-between no-wrap"):
+                self._title = heading("")
+                close = ui.button(icon="close", on_click=self.close).props("flat round dense").mark("side-panel-close")
+                close.props["aria-label"] = t("close")
+            self._body = ui.column().classes("w-full gap-2")
+
+    def open(self, title: str) -> ui.column:
+        """Empty, titled and shown; draw into the column returned."""
+        self._title.set_text(title)
+        self._body.clear()
+        self._dialog.open()
+        return self._body
+
+    def close(self) -> None:
+        self._dialog.close()
 
 
 class KeyedChipEditor:

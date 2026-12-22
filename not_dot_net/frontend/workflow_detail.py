@@ -124,12 +124,10 @@ def setup():
             all_files = await load_files(req.id)
             if all_files:
                 _render_files_section(all_files, field_order, field_labels, user)
-            _render_timeline(events, actor_names, field_labels, wf)
 
             if step_config and req.status == "in_progress":
                 can_act = await can_user_act(user, req, wf)
                 if can_act:
-                    ui.separator().classes("my-4")
                     action_container = ui.column().classes("w-full")
                     with action_container:
                         await _render_action_panel(
@@ -163,6 +161,10 @@ def setup():
                                 on_click=handle_resend,
                             ).props("flat color=primary size=sm")
                             ui.label(f"→ {req.target_email}").classes("text-xs text-grey-8")
+
+            ui.separator().classes("my-4")
+            heading(t("history"), "text-h6 mb-2")
+            _render_timeline(events, actor_names, field_labels, wf)
 
 
 async def _render_failed_effects(req, user, request_id: str) -> None:

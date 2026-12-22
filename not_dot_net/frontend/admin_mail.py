@@ -5,14 +5,17 @@ from sqlalchemy import select
 
 from not_dot_net.backend.db import session_scope
 from not_dot_net.backend.mail_outbox import MailOutbox, send_test_mail
+from not_dot_net.backend.permissions import check_settings_access
+from not_dot_net.frontend.errors import notify_error
 from not_dot_net.frontend.i18n import format_datetime, labelled, t
 
 
-def render_mail_test(user):
+def render_mail_test(user, on_screen):
     """Synchronous SMTP test: bypasses dev_mode and the outbox queue so
-    the admin gets immediate success/failure feedback for the current
-    SMTP config."""
-    with ui.row().classes("w-full items-center gap-2 mt-4"):
+    the admin gets immediate success/failure feedback. `on_screen` gives the
+    config typed in the form, saved or not."""
+    ui.label(t("mail_test_help")).classes("text-sm text-grey-8 mt-4")
+    with ui.row().classes("w-full items-center gap-2"):
         recipient = ui.input(
             t("mail_test_recipient"),
             value=getattr(user, "email", "") or "",
@@ -24,13 +27,20 @@ def render_mail_test(user):
                 ui.notify(t("recipient_required"), color="negative")
                 return
             try:
-                await send_test_mail(target)
+                # The stored password goes to the host on screen: re-check the right now.
+                await check_settings_access(user, "mail")
+                cfg = await on_screen()
+            except (PermissionError, TypeError, ValueError) as exc:
+                notify_error(exc)
+                return
+            try:
+                await send_test_mail(target, cfg)
             except Exception as exc:
                 ui.notify(labelled(t('mail_test_failed'), exc), color="negative", multi_line=True)
                 return
             ui.notify(t("mail_test_success"), color="positive")
 
-        ui.button(t("mail_test_send"), icon="send", on_click=_send).props("color=primary")
+        ui.button(t("mail_test_send"), icon="send", on_click=_send).props("outline color=primary").mark("mail-test")
 
 
 async def render_mail_outbox():

@@ -71,13 +71,15 @@ async def render_services_editor(user) -> None:
                 ui.label(entry.category).classes("text-sm text-grey-8")
                 ui.label(entry.url).classes("text-sm text-grey-8 ellipsis")
                 ui.space()
-                ui.button(icon="edit", on_click=lambda i=index: open_form(i)
-                          ).props("flat dense").mark(f"service-edit-{index}")
+                edit = ui.button(icon="edit", on_click=lambda i=index: open_form(i)
+                                 ).props("flat dense").mark(f"service-edit-{index}")
+                edit.props["aria-label"] = f"{t('edit')} {entry.name}"
                 remove = confirm_dialog(t("confirm_delete_service", name=entry.name),
                                         lambda i=index: save(lambda services: services.pop(i)),
                                         confirm_label=t("delete"))
-                ui.button(icon="delete", on_click=remove.open
-                          ).props("flat dense color=negative").mark(f"service-delete-{index}")
+                delete = ui.button(icon="delete", on_click=remove.open
+                                   ).props("flat dense color=negative").mark(f"service-delete-{index}")
+                delete.props["aria-label"] = f"{t('delete')} {entry.name}"
 
     await service_list()
     ui.button(t("add_service"), icon="add", on_click=lambda: open_form(None)

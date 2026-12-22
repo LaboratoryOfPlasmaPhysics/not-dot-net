@@ -244,7 +244,7 @@ async def test_no_link_hides_inside_a_person_card_button(user: UiUser):
 
     @ui.page("/_card")
     def page():
-        _person_card(person, ADMIN, {"details": {}, "toggles": {}, "expanded_id": None})
+        _person_card(person, ADMIN, {"openers": {}})
 
     await user.open("/_card")
     await user.should_see("+33 1 69 33 59 00")

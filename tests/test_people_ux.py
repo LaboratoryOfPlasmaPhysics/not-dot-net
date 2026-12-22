@@ -49,11 +49,11 @@ async def test_a_person_card_is_reached_by_tab_and_opened_with_enter(user: UiUse
     element = header.elements.pop()
     assert element.props.get("tabindex") == "0"
     assert element.props.get("role") == "button"
-    assert element.props.get("aria-expanded") == "false"
+    assert element.props.get("aria-haspopup") == "dialog"
 
     user.find(marker="person-card-header").trigger("keydown.enter")
     await user.should_see(t("edit"))
-    assert element.props.get("aria-expanded") == "true"
+    assert user.find(marker="side-panel").elements.pop().value
 
 
 async def test_the_phone_book_shows_and_dials_the_phone(user: UiUser):
@@ -124,7 +124,7 @@ async def test_resource_cards_are_reached_by_tab(user: UiUser):
 
     @ui.page("/_res_keys")
     async def page():
-        await _resource_card(ui.column(), res, None, False, {"expanded_id": None})
+        await _resource_card(ui.column(), res, None, False, None)
 
     await user.open("/_res_keys")
     card = user.find(marker="resource-card").elements.pop()

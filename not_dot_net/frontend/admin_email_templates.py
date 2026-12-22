@@ -23,21 +23,29 @@ async def render(user) -> None:
 
     ui.label(t("email_templates_help")).classes("text-sm text-grey-8 mb-2")
 
-    with ui.expansion(t("email_layout"), icon="dashboard_customize").classes("w-full"):
-        _layout_editor(cfg, user)
+    with ui.expansion(t("email_layout"), icon="dashboard_customize").classes("w-full") as section:
+        _layout_editor(cfg, user, lambda: _mark_customised(section, cfg.layout not in ("", DEFAULT_LAYOUT)))
 
     for group, events in groups.items():
         ui.label(t(f"mail_group_{group.lower()}")).classes("text-weight-bold mt-2")
         for ev in events:
-            with ui.expansion(t(f"mail_event_{ev.key}"), icon="mail").classes("w-full"):
-                _event_editor(cfg, ev, user)
+            with ui.expansion(t(f"mail_event_{ev.key}"), icon="mail").classes("w-full").mark(
+                    f"{ev.key}-section") as section:
+                _event_editor(cfg, ev, user, lambda ev=ev, section=section: _mark_customised(
+                    section, _current(cfg, ev.key) != DEFAULT_TEMPLATES[ev.key]))
 
 
 def _current(cfg: MailTemplatesConfig, key: str) -> EmailTemplate:
     return cfg.overrides.get(key) or DEFAULT_TEMPLATES[key]
 
 
-def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
+def _mark_customised(section: ui.expansion, customised: bool) -> None:
+    section.props["caption"] = t("customised") if customised else ""
+    section.update()
+
+
+def _event_editor(cfg: MailTemplatesConfig, ev, user, mark_customised) -> None:
+    mark_customised()
     tmpl = _current(cfg, ev.key)
     # English first, then French: every mail carries both (UX-4).
     subject = ui.input(t("subject"), value=tmpl.subject).props("stack-label").classes("w-full")
@@ -76,6 +84,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
             notify_error(exc)
             return
         nothing_unsaved(f"mail-{ev.key}")
+        mark_customised()
         ui.notify(t("saved"), type="positive")
 
     async def reset():
@@ -89,6 +98,7 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
         subject.value, body.value = d.subject, d.body
         subject_fr.value, body_fr.value = d.subject_fr, d.body_fr
         nothing_unsaved(f"mail-{ev.key}")
+        mark_customised()
         ui.notify(t("reset_done"), type="info")
 
     ask_reset = confirm_dialog(t("confirm_reset_email"), reset, confirm_label=t("reset_to_default"),
@@ -99,7 +109,8 @@ def _event_editor(cfg: MailTemplatesConfig, ev, user) -> None:
         ui.button(t("reset_to_default"), on_click=ask_reset.open).props("flat color=negative").mark(f"{ev.key}-reset")
 
 
-def _layout_editor(cfg: MailTemplatesConfig, user) -> None:
+def _layout_editor(cfg: MailTemplatesConfig, user, mark_customised) -> None:
+    mark_customised()
     ui.label(t("email_layout_help")).classes("text-xs text-grey-8")
     layout = ui.codemirror(value=cfg.layout or DEFAULT_LAYOUT, language="html") \
         .classes("w-full grow").style("min-height:0")
@@ -126,6 +137,7 @@ def _layout_editor(cfg: MailTemplatesConfig, user) -> None:
             notify_error(exc)
             return
         nothing_unsaved("mail-layout")
+        mark_customised()
         ui.notify(t("saved"), type="positive")
 
     async def reset():
@@ -137,6 +149,7 @@ def _layout_editor(cfg: MailTemplatesConfig, user) -> None:
             return
         layout.value = DEFAULT_LAYOUT
         nothing_unsaved("mail-layout")
+        mark_customised()
         ui.notify(t("reset_done"), type="info")
 
     ask_reset = confirm_dialog(t("confirm_reset_email"), reset, confirm_label=t("reset_to_default"),
